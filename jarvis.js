@@ -24,7 +24,7 @@ function mount(){
   el.id = "jarvis"; el.className = "jv"; el.hidden = true;
   el.innerHTML = `<div class="jv-panel" role="dialog" aria-modal="true" aria-label="에코 음성 비서">
     <div class="jv-top"><div><div class="hud">ECHO // VOICE INTERFACE</div><b class="jv-status" id="jv-status">STANDBY</b></div>
-      <div class="row" style="gap:6px"><button class="jv-ic" id="jv-mute" aria-label="음성 답변 켜기/끄기"></button><button class="jv-ic" data-jv="close" aria-label="닫기">✕</button></div></div>
+      <div class="row" style="gap:6px"><button class="jv-ic" data-jv="sc" aria-label="단축어 설정" title="단축어 설정">⚡</button><button class="jv-ic" id="jv-mute" aria-label="음성 답변 켜기/끄기"></button><button class="jv-ic" data-jv="close" aria-label="닫기">✕</button></div></div>
     <button class="jv-core" id="jv-core" aria-label="눌러서 말하기">
       <canvas id="jv-wave" width="640" height="640" aria-hidden="true"></canvas>
       <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
