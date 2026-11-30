@@ -201,6 +201,7 @@ function wrSummary(){
 const NAV = [["dash", "🛰", "대시보드"], ["cal", "🗓", "캘린더"], ["notes", "📝", "인박스"]];
 function renderNav(){
   $("#gnav").innerHTML = `<div class="brand"><img src="icons/icon-192.png" alt="Life Hub"></div>` + NAV.map(([k, i, l]) => `<button data-view="${k}" aria-current="${S.view === k}"><span class="ic">${i}</span><span>${l}</span></button>`).join("")
+    + (S.user ? `<button data-act="echo" title="에코 열기 (⌘K)"><span class="ic">🎙️</span><span>에코</span></button>` : "")
     + (S.user ? `<button data-act="logout" title="로그아웃" style="margin-top:auto"><span class="ic">⏻</span><span>로그아웃</span></button>` : "");
 }
 const errBox = () => S.err ? `<div class="glass pad" style="border-color:rgba(255,92,122,.5);margin-bottom:14px"><p class="err">${esc(S.err)}</p></div>` : "";
@@ -539,6 +540,7 @@ document.addEventListener("click", async e => {
     case "clearDone": { const ids = S.notes.filter(n => n.kind === "todo" && n.done).map(n => n.id); if (!ids.length || !confirm(`완료한 할 일 ${ids.length}개를 지울까요?`)) break; S.notes = S.notes.filter(n => !ids.includes(n.id)); cache(); render(); await sb.from("hub_notes").delete().in("id", ids); break; }
     case "noteSave": { const body = $("#ne-body").value.trim(); if (!body) { toast("내용을 입력해 주세요"); break; } const id = MOD.id; closeModal(); updNote(id, { body }); break; }
     case "toTodo": { const id = MOD.id, body = $("#ne-body").value.trim(); closeModal(); updNote(id, { kind: "todo", body, done: false }); toast("할 일로 옮겼어요"); break; }
+    case "echo": window.Echo && window.Echo.open(); break;
     case "logout": try { await sb.auth.signOut(); } catch (err) {} S.user = null; render(); break;
     case "login": {
       const email = $("#au-email").value.trim(), pw = $("#au-pw").value; b.disabled = true;
