@@ -398,14 +398,21 @@ body.jv-mini .wake-pill{display:none}
 .sb-exit:hover{color:var(--cyan)}
 @media (max-width:860px){.sb{grid-template-columns:1fr;align-content:start}.sb-orb{width:84px;height:84px}}
 /* 밤(22~6시): 붉은 저조도, 시계·다음 일정만 */
+/* 밤: 따뜻한 호박색 무드등 · 얇은 숫자 · 시간이 갈수록 서서히 어두워짐(--sb-dim) */
 .sb-night body,body.sb-night{background:#000}
 body.sb-night .aurora{display:none}
-body.sb-night .sb{grid-template-columns:1fr;justify-items:center;text-align:center;align-content:center}
-body.sb-night .sb-time{background:none;color:#B3261E;filter:none;font-size:clamp(90px,17vw,260px)}
-body.sb-night .sb-date{color:#6E1A14}
-body.sb-night .sb-card{background:none;border-color:rgba(179,38,30,.3);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
-body.sb-night .sb .hud,body.sb-night .sb-next-s,body.sb-night .sb-next-s b{color:#8E1F18}
-body.sb-night .sb-next-t{color:#B3261E;font-size:clamp(18px,2vw,28px)}
-body.sb-night .sb-right{width:min(560px,90vw)}
-body.sb-night .sb-exit{color:#4A120E}
-body.sb-night .wake-pill{filter:grayscale(1) brightness(.35) sepia(1) hue-rotate(-40deg)}
+body.sb-night .sb{grid-template-columns:1fr;justify-items:center;text-align:center;align-content:center;gap:28px;opacity:var(--sb-dim,1);transition:opacity 60s linear}
+body.sb-night .sb-time{background:none;color:#E9A867;filter:none;font-weight:200;letter-spacing:-.02em;font-size:clamp(96px,17vw,250px);text-shadow:none}
+body.sb-night .sb-time i{animation:sbBreath 4s ease-in-out infinite}
+@keyframes sbBreath{0%,100%{opacity:.85}50%{opacity:.3}}
+body.sb-night .sb-date{color:#8C6A48;font-weight:400;font-size:clamp(15px,1.5vw,21px);letter-spacing:.02em}
+body.sb-night .sb-card{background:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:0}
+body.sb-night .sb .hud{display:none}
+body.sb-night .sb-next-s,body.sb-night .sb-next-s b{color:#7A5C3E}
+body.sb-night .sb-next-t{color:#C99260;font-weight:400;font-size:clamp(17px,1.8vw,24px)}
+body.sb-night .sb-next-t.dim{color:#7A5C3E;font-weight:400}
+body.sb-night .sb-next.soon,body.sb-night .sb-next.is-now{box-shadow:none;border:0}
+body.sb-night .sb-right{width:min(520px,90vw)}
+body.sb-night .sb-orb{transform:scale(.45);transform-origin:bottom right;opacity:.6}
+body.sb-night .sb-exit{color:#3A2A1C}
+body.sb-night .wake-pill{opacity:.18;filter:grayscale(1)}

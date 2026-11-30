@@ -8,6 +8,13 @@ const H = () => window.HubCore;
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pad = n => String(n).padStart(2, "0");
 const night = (d = new Date()) => d.getHours() >= 22 || d.getHours() < 6;
+// 밤 밝기: 22시 0.9 → 02시 0.22까지 서서히 어두워지고, 05시부터 06시까지 다시 조금 밝아져요
+function nightDim(d = new Date()){
+  const t = ((d.getHours() + 2) % 24) + d.getMinutes() / 60; // 22시 = 0, 06시 = 8
+  if (t < 4) return +(0.9 - t / 4 * 0.68).toFixed(3);
+  if (t < 7) return 0.22;
+  return +(0.22 + (t - 7) * 0.4).toFixed(3);
+}
 
 // ---------- 날씨 (Open-Meteo, 키 없음) ----------
 const WX = c => c === 0 ? ["☀️", "맑음"] : c <= 2 ? ["🌤", "구름 조금"] : c === 3 ? ["☁️", "흐림"] : c <= 48 ? ["🌫", "안개"] : c <= 57 ? ["🌦", "이슬비"] : c <= 67 ? ["🌧", "비"] : c <= 77 ? ["🌨", "눈"] : c <= 82 ? ["🌦", "소나기"] : c <= 86 ? ["🌨", "눈보라"] : ["⛈", "뇌우"];
@@ -83,6 +90,7 @@ function html(){
   const C = H(); if (!C || !C.S.user) return `<div class="sb"><div class="sb-left">${clockHtml()}</div></div>`;
   const g = agenda(), n = night();
   document.body.classList.toggle("sb-night", n);
+  document.body.style.setProperty("--sb-dim", n ? nightDim() : 1);
   return `<div class="sb" id="sb">
     <section class="sb-left">${clockHtml()}${n ? "" : wxHtml()}</section>
     <section class="sb-right">${nextHtml(g)}${n ? "" : listHtml(g) + doHtml()}</section>
@@ -102,12 +110,12 @@ function orb(){
     ctx.clearRect(0, 0, W, W);
     const breathe = .5 + .5 * Math.sin(s * 1.1);
     const g = ctx.createRadialGradient(C, C, 4, C, C, W * .48);
-    g.addColorStop(0, n ? `rgba(255,90,60,${.55 + .2 * breathe})` : `rgba(140,250,255,${.75 + .2 * breathe})`);
-    g.addColorStop(.35, n ? "rgba(200,40,30,.35)" : "rgba(0,200,255,.45)");
+    g.addColorStop(0, n ? `rgba(240,170,90,${.18 + .08 * breathe})` : `rgba(140,250,255,${.75 + .2 * breathe})`);
+    g.addColorStop(.35, n ? "rgba(200,120,50,.10)" : "rgba(0,200,255,.45)");
     g.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(C, C, W * (.38 + .06 * breathe), 0, Math.PI * 2); ctx.fill();
     for (let k = 0; k < 3; k++) {
-      ctx.strokeStyle = n ? `rgba(255,110,80,${.25 - k * .06})` : `rgba(0,240,255,${.35 - k * .09})`; ctx.lineWidth = 2;
+      ctx.strokeStyle = n ? `rgba(240,170,90,${.10 - k * .03})` : `rgba(0,240,255,${.35 - k * .09})`; ctx.lineWidth = 2;
       ctx.beginPath();
       for (let i = 0; i <= 90; i++) { const a = i / 90 * Math.PI * 2, r = W * (.27 + k * .05) + Math.sin(a * 4 + s * (1.2 + k * .4)) * 4 + Math.sin(a * 7 - s * 1.7) * 2.5; const x = C + Math.cos(a) * r, y = C + Math.sin(a) * r; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
       ctx.stroke();
