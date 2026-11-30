@@ -48,9 +48,24 @@ const S = {
   nkind: LS.get("nkind", "memo"), showDone: false,
 };
 const cache = () => { LS.set("logs", S.logs); LS.set("events", S.events); LS.set("notes", S.notes); LS.set("ext", S.ext); };
-async function token(){ const { data } = await sb.auth.getSession(); return data.session && data.session.access_token; }
+async function token(force){
+  if (force) { const { data } = await sb.auth.refreshSession(); if (data && data.session) return data.session.access_token; }
+  const { data } = await sb.auth.getSession(); return data.session && data.session.access_token;
+}
+// 로그인이 만료됐으면(401) 한 번 새로 고쳐서 다시 보내고, 그래도 안 되면 로그인 화면으로
+let expiredShown = false;
+async function aiFetch(body){
+  const go = async t => fetch(CFG.supabaseUrl + "/functions/v1/ai", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + t, apikey: CFG.supabaseAnonKey }, body: JSON.stringify(body) });
+  let res = await go(await token());
+  if (res.status === 401) {
+    const t = await token(true).catch(() => null);
+    if (t) res = await go(t);
+    if (res.status === 401 && !expiredShown) { expiredShown = true; toast("로그인이 만료됐어요. 다시 로그인해 주세요."); try { await sb.auth.signOut(); } catch (e) {} S.user = null; render(); }
+  }
+  return res;
+}
 async function ai(body){
-  const res = await fetch(CFG.supabaseUrl + "/functions/v1/ai", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + await token(), apikey: CFG.supabaseAnonKey }, body: JSON.stringify(body) });
+  const res = await aiFetch(body);
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(j.error || "AI에 연결하지 못했어요");
   return j;
@@ -572,7 +587,7 @@ window.addEventListener("online", loadAll);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !MOD) loadAll(); });
 
 // 음성 비서 에코(jarvis.js)가 같은 상태·저장 함수를 쓰도록 내보내요
-window.HubCore = { S, get sb(){ return sb; }, ai, barStock, todayLog, logFor, saveLog, streak, sleepStats, moneySummary, livingSummary, cocktail, itemsIn, render, cache, APPS, today, addDays, diffDays, D, DOW, pad, won, md, uid, toast, isModalOpen: () => !!MOD,
+window.HubCore = { S, get sb(){ return sb; }, ai, aiFetch, barStock, todayLog, logFor, saveLog, streak, sleepStats, moneySummary, livingSummary, cocktail, itemsIn, render, cache, APPS, today, addDays, diffDays, D, DOW, pad, won, md, uid, toast, isModalOpen: () => !!MOD,
   setView(v){ S.view = v; LS.set("view", v); render(); window.scrollTo(0, 0); } };
 function boot(){
   S.booted = !sb; render(); loadBarEngine();

@@ -266,9 +266,7 @@ async function azureSpeak(text){
   const C = H(), k = azVoice + "|" + text;
   let url = azCache.get(k);
   if (!url) {
-    const { data } = await C.sb.auth.getSession(); const tok = data.session && data.session.access_token;
-    const cfg = window.MONEYBOOK_CONFIG || {};
-    const res = await fetch(cfg.supabaseUrl + "/functions/v1/ai", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok, apikey: cfg.supabaseAnonKey }, body: JSON.stringify({ mode: "tts", text, voice: azVoice }) });
+    const res = await C.aiFetch({ mode: "tts", text, voice: azVoice });
     if (!res.ok) { const j = await res.json().catch(() => ({})); const err = new Error(j.error || "Azure 음성을 받지 못했어요"); err.code = res.status; throw err; }
     const blob = await res.blob(); dlog(`Azure 음성 받음 ${Math.round(blob.size / 1024)}KB ${blob.type}`);
     url = URL.createObjectURL(blob); azCache.set(k, url);
