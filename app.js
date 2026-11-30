@@ -237,7 +237,7 @@ function viewDash(){
   ${errBox()}
   <div class="bento">
     <div class="bmain">${routineWidget()}${sleepWidget()}</div>
-    <aside class="bside"><div class="hud">LINKED APPS // LIVE</div>${moneyWidget()}${careerWidget()}${livingHobbyWidget()}</aside>
+    <aside class="bside"><div class="hud row spread"><span>LINKED APPS // LIVE</span><button class="guest-btn" data-act="guest" title="손님 모드 (Control + Option + G)">${document.body.classList.contains("guest") ? "🔒 손님 모드 켜짐" : "👁 손님 모드"}</button></div><div class="wpair">${moneyWidget()}${marketWidget()}</div>${careerWidget()}${livingHobbyWidget()}</aside>
   </div>`;
 }
 function routineWidget(){
@@ -292,20 +292,69 @@ async function runInsight(){
   S.ibusy = false; render();
 }
 const wErr = k => S.extErr[k] ? `<span class="pill r">${esc(S.extErr[k])}</span>` : "";
+// ---------- 손님 모드: 돈·커리어 위젯을 가려요 (Control + Option + G) ----------
+function toggleGuest(on){
+  const v = on === undefined ? !document.body.classList.contains("guest") : on;
+  document.body.classList.toggle("guest", v); localStorage.setItem("hub:guest", v ? "1" : "");
+  document.querySelectorAll(".guest-btn").forEach(b => b.textContent = v ? "🔒 손님 모드 켜짐" : "👁 손님 모드");
+  if (on === undefined) toast(v ? "손님 모드: 돈·커리어 정보를 가렸어요" : "손님 모드를 껐어요");
+}
+if (localStorage.getItem("hub:guest")) document.addEventListener("DOMContentLoaded", () => toggleGuest(true));
+window.addEventListener("keydown", e => { if (e.ctrlKey && e.altKey && e.code === "KeyG") { e.preventDefault(); toggleGuest(); } });
+setInterval(() => { if (document.visibilityState === "visible" && document.getElementById("mkt")) loadMarket(false); }, 60e3);
+// ---------- 시장 위젯 (지연 시세 · 정보용) ----------
+const MK_BASE = [["^KS11", "코스피"], ["^KQ11", "코스닥"], ["^IXIC", "나스닥"], ["^GSPC", "S&P 500"], ["KRW=X", "원/달러"]];
+const mkWatch = () => { try { return JSON.parse(localStorage.getItem("hub:mkt:watch") || "[]"); } catch (e) { return []; } };
+const MK = { q: {}, at: 0, err: "", busy: false };
+async function loadMarket(force){
+  if (MK.busy || (!force && Date.now() - MK.at < 5 * 60e3) || !S.user) return;
+  MK.busy = true;
+  try {
+    const r = await aiFetch({ mode: "market", symbols: [...MK_BASE.map(x => x[0]), ...mkWatch()] });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || "시세를 못 불러왔어요");
+    MK.q = {}; (j.quotes || []).forEach(x => { MK.q[x.sym] = x; if (x.sym && /\.(KS|KQ)$/.test(x.sym)) MK.q[x.sym.slice(0, 6)] = x; });
+    MK.at = Date.now(); MK.err = "";
+  } catch (e) { MK.err = e.message || "시세 오류"; }
+  MK.busy = false;
+  const el = document.getElementById("mkt"); if (el) el.outerHTML = marketWidget();
+}
+function spark(a, up){
+  if (!a || a.length < 2) return "";
+  const lo = Math.min(...a), hi = Math.max(...a), W = 64, Hh = 18, k = hi - lo || 1;
+  return `<svg class="spark" viewBox="0 0 ${W} ${Hh}" aria-hidden="true"><polyline fill="none" stroke="${up ? "var(--red)" : "#5B9BFF"}" stroke-width="1.5" points="${a.map((v, i) => `${(i / (a.length - 1) * W).toFixed(1)},${(Hh - 1 - (v - lo) / k * (Hh - 2)).toFixed(1)}`).join(" ")}"/></svg>`;
+}
+function mkRow(sym, label){
+  const x = MK.q[sym];
+  if (!x || x.error) return `<div class="mk-row"><span>${esc(label)}</span><span class="note">${x && x.error ? "코드를 찾지 못했어요" : "—"}</span></div>`;
+  const up = x.chg >= 0, fx = sym.endsWith("=X");
+  const dec = sym.startsWith("^") || fx || x.price < 1000; // 지수·환율은 소수 둘째 자리까지
+  const price = x.price.toLocaleString("ko-KR", { minimumFractionDigits: dec ? 2 : 0, maximumFractionDigits: dec ? 2 : 0 });
+  return `<div class="mk-row"><span class="mk-n">${esc(label)}</span>${spark(x.spark, up)}<span class="num mk-p">${price}${fx ? "원" : ""}</span><span class="num mk-c ${up ? "up" : "dn"}">${up ? "▲" : "▼"} ${Math.abs(x.chg * 100).toFixed(2)}%</span></div>`;
+}
+function marketWidget(){
+  setTimeout(() => loadMarket(false), 0);
+  const w = mkWatch();
+  const t = MK.at ? new Date(MK.at) : null;
+  return `<div class="glass wd glow mkt" id="mkt" style="--g:#FF5A7A"><div class="wh"><b>📈 Market</b><span class="hud">${t ? `${pad(t.getHours())}:${pad(t.getMinutes())} 기준` : "DELAYED"}</span></div>
+    ${MK.err && !MK.at ? `<span class="note">${esc(MK.err)}</span>` : ""}
+    ${MK_BASE.map(([s, l]) => mkRow(s, l)).join("")}
+    ${w.length ? `<div class="mk-sep"></div>${w.map(s => mkRow(s, (MK.q[s] && !MK.q[s].error ? MK.q[s].name : s).slice(0, 14))).join("")}` : ""}
+    <div class="row spread" style="margin-top:2px"><span class="note" style="font-size:11px">15~20분 지연 · 정보용</span><button class="mk-edit" data-act="mkEdit" title="관심 종목 편집">＋ 관심 종목</button></div></div>`;
+}
 function moneyWidget(){
   const m = moneySummary();
-  return `<a class="glass wd glow" href="../moneybook/" style="--g:#3D6BFF"><div class="wh"><b>📖 Money</b><span class="hud">BUDGET</span></div>
-    ${m ? `<div class="row spread" style="align-items:flex-end"><div><span class="note">오늘 쓸 수 있는 생활비</span><div class="metric">${won(m.perDay)}</div></div><span class="note num" style="text-align:right">남은 ${man(m.left)}원<br>${m.daysLeft}일 남음</span></div>
+  return `<a class="glass wd glow private money" href="../moneybook/" style="--g:#3D6BFF"><div class="wh"><b>📖 Money</b><span class="hud">BUDGET</span></div>
+    <div class="priv" title="마우스를 올리면 보여요">${m ? `<div class="row spread" style="align-items:flex-end"><div><span class="note">오늘 쓸 수 있는 생활비</span><div class="metric">${won(m.perDay)}</div></div><span class="note num" style="text-align:right">남은 ${man(m.left)}원<br>${m.daysLeft}일 남음</span></div>
       <div class="mini"><span>7일 내 고정비 ${m.soon.length}건</span><span>${won(m.soonSum)}</span></div>
       ${m.mature.slice(0, 1).map(a => `<div class="mini"><span>🌱 ${esc(a.name)} 만기 <span class="pill a">${a.in === 0 ? "오늘" : dday(a.in)}</span></span><span>${won(a.bal || 0)}</span></div>`).join("")}
       ${m.soon.slice(0, 2).map(f => `<div class="mini"><span>${esc(f.name)} <span class="pill a">${f.in === 0 ? "오늘" : dday(f.in)}</span></span><span>${won(f.amount)}</span></div>`).join("")}`
-    : `<span class="note">${wErr("settings") || "Money📖에서 월급·예산을 설정하면 여기 요약이 떠요."}</span>`}</a>`;
+    : `<span class="note">${wErr("settings") || "Money📖에서 월급·예산을 설정하면 여기 요약이 떠요."}</span>`}</div><span class="guest-l">🔒 손님 모드</span></a>`;
 }
 function careerWidget(){
   const c = careerSummary();
   if (!c) return `<a class="glass wd glow" href="../career-study/" style="--g:#5B82FF"><div class="wh"><b>💼 Career</b><span class="hud">STUDY</span></div><span class="note">${wErr("quizzes") || "Career & Study 데이터가 아직 없어요."}</span></a>`;
   const r = Math.min(1, c.done / c.goal), nd = c.next ? diffDays(c.next.day, today()) : null;
-  return `<a class="glass wd glow" href="../career-study/" style="--g:#5B82FF"><div class="wh"><b>💼 Career</b><span class="hud">STUDY · JOB</span></div>
+  return `<a class="glass wd glow private" href="../career-study/" style="--g:#5B82FF"><div class="wh"><b>💼 Career</b><span class="hud">STUDY · JOB</span></div><span class="guest-l">🔒 손님 모드</span>
     <div class="row spread" style="align-items:flex-end"><div><span class="note">오늘의 문제 풀이</span><div class="metric">${c.done}<small> / ${c.goal}</small></div></div><span class="note num">오답 ${c.wrongLeft}개</span></div>
     <div class="prog"><i style="width:${r * 100}%"></i></div>
     ${c.next ? `<div class="mini"><span>🎤 ${esc(c.next.title)}${c.next.time ? ` ${esc(c.next.time)}` : ""}</span><span class="pill v">${dday(nd)}</span></div>` : `<div class="mini"><span>예정된 면접</span><span>없음</span></div>`}
@@ -562,6 +611,14 @@ document.addEventListener("click", async e => {
     case "noteSave": { const body = $("#ne-body").value.trim(); if (!body) { toast("내용을 입력해 주세요"); break; } const id = MOD.id; closeModal(); updNote(id, { body }); break; }
     case "toTodo": { const id = MOD.id, body = $("#ne-body").value.trim(); closeModal(); updNote(id, { kind: "todo", body, done: false }); toast("할 일로 옮겼어요"); break; }
     case "echo": window.Echo && window.Echo.open(); break;
+    case "guest": toggleGuest(); break;
+    case "mkEdit": {
+      const cur = mkWatch().join(", ");
+      const v = prompt("관심 종목 코드를 쉼표로 적어 주세요 (최대 6개)\n한국 주식은 6자리 숫자, 미국 주식은 영문 코드예요.\n예: 005930(삼성전자), 000660(SK하이닉스), AAPL(애플), TSLA(테슬라)", cur);
+      if (v === null) break;
+      const list = v.split(/[,\s]+/).map(x => x.trim().toUpperCase()).filter(x => /^[\^A-Z0-9.=\-]{1,16}$/.test(x)).slice(0, 6);
+      localStorage.setItem("hub:mkt:watch", JSON.stringify(list)); loadMarket(true); toast(list.length ? `관심 종목 ${list.length}개를 저장했어요` : "관심 종목을 비웠어요"); break;
+    }
     case "logout": try { await sb.auth.signOut(); } catch (err) {} S.user = null; render(); break;
     case "login": {
       const email = $("#au-email").value.trim(), pw = $("#au-pw").value; b.disabled = true;

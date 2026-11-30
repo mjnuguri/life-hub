@@ -89,6 +89,9 @@ Deno.serve(async (req) => {
   // 음성 합성은 AI 사용량(ai_usage)에 세지 않아요 (Azure 무료 F0 등급은 한도를 넘으면 멈출 뿐 과금되지 않음)
   // deno-lint-ignore no-explicit-any
   if (body.mode === "tts") return tts(body as any);
+  // 시세(지수·환율·관심 종목)는 AI를 쓰지 않아서 사용량에 세지 않아요
+  // deno-lint-ignore no-explicit-any
+  if (body.mode === "market") return market(body as any);
   const MODES = ["report", "classify", "vision", "label", "bar", "quiz", "job_analyze", "mock_interview", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis", "live"];
   const mode = MODES.includes(String(body.mode)) ? String(body.mode) : "chat";
   const ONE_SHOT = ["classify", "vision", "label", "quiz", "job_analyze", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis", "live"];
@@ -645,4 +648,35 @@ ${JSON.stringify(need)}`;
   let out = say;
   for (const n of names.slice().sort((a, b) => b.length - a.length)) { const k = KO_TEAM.get(n); if (k) out = out.split(n).join(k); }
   return out;
+}
+
+
+// ---------- 시세: Yahoo Finance 차트 (지연 시세, 키 없음) ----------
+const MK_CACHE = new Map<string, { at: number; v: unknown }>();
+async function quote(sym: string) {
+  const hit = MK_CACHE.get(sym);
+  if (hit && Date.now() - hit.at < 3 * 60e3) return hit.v;
+  let r: Response | null = null;
+  for (const host of ["query1", "query2"]) {
+    r = await fetch(`https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=15m`, { headers: { "User-Agent": "Mozilla/5.0" } }).catch(() => null);
+    if (r && r.ok) break;
+  }
+  if (!r || !r.ok) return null;
+  const d = (await r.json())?.chart?.result?.[0];
+  if (!d || !d.meta || d.meta.regularMarketPrice == null) return null;
+  const m = d.meta, prev = m.chartPreviousClose ?? m.previousClose;
+  const closes = ((d.indicators?.quote?.[0]?.close) || []).filter((x: number | null) => x != null).map((x: number) => +x.toFixed(4));
+  const v = { sym, name: m.shortName || m.longName || sym, price: m.regularMarketPrice, prev, chg: prev ? (m.regularMarketPrice - prev) / prev : 0, cur: m.currency || "", time: m.regularMarketTime || 0, spark: closes.slice(-40) };
+  MK_CACHE.set(sym, { at: Date.now(), v });
+  return v;
+}
+async function market(body: { symbols?: string[] }) {
+  const list = (Array.isArray(body.symbols) ? body.symbols : []).map((x) => String(x).trim().toUpperCase()).filter((x) => /^[\^A-Z0-9.=\-]{1,16}$/.test(x)).slice(0, 12);
+  const out = await Promise.all(list.map(async (s) => {
+    try {
+      if (/^\d{6}$/.test(s)) return (await quote(s + ".KS")) || (await quote(s + ".KQ")) || { sym: s, error: true };
+      return (await quote(s)) || { sym: s, error: true };
+    } catch { return { sym: s, error: true }; }
+  }));
+  return json({ quotes: out });
 }

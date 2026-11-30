@@ -437,3 +437,26 @@ body.sb-night .ns .sb-time{font-size:clamp(110px,19vw,280px);line-height:1;font-
 #night-curtain.on{opacity:1}
 #night-curtain span{margin-bottom:4vh;font-size:12px;letter-spacing:.2em;color:#2a2a2a;animation:ncFade 8s ease forwards}
 @keyframes ncFade{0%,60%{opacity:1}100%{opacity:0}}
+/* Money + Market 나란히 */
+.wpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-height:0}
+@media (max-width:640px){.wpair{grid-template-columns:1fr}}
+/* 돈 금액은 기본으로 흐리게, 마우스를 올리면 보여요 */
+.money .priv{filter:blur(7px);opacity:.75;transition:filter .35s ease,opacity .35s ease}
+.money:hover .priv,.money:focus-visible .priv{filter:none;opacity:1}
+/* 손님 모드: 돈·커리어 내용을 완전히 가려요 */
+.guest-l{display:none}
+body.guest .wd.private{position:relative}
+body.guest .wd.private > :not(.wh):not(.guest-l){filter:blur(12px)!important;opacity:.35!important;pointer-events:none}
+body.guest .wd.private .guest-l{display:grid;place-items:center;position:absolute;inset:44px 0 0;font-size:13px;font-weight:700;color:var(--muted);letter-spacing:.04em}
+.guest-btn{background:none;border:1px solid var(--edge);color:var(--muted);border-radius:99px;padding:2px 10px;font:inherit;font-size:11px;cursor:pointer}
+body.guest .guest-btn{color:var(--amber);border-color:rgba(255,194,77,.45)}
+/* 시장 위젯 */
+.mkt{gap:5px}
+.mk-row{display:grid;grid-template-columns:minmax(0,1fr) 64px auto auto;align-items:center;gap:8px;font-size:13px}
+.mk-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.mk-p{font-weight:700;text-align:right}
+.mk-c{font-size:12px;text-align:right;min-width:62px}
+.mk-c.up{color:var(--red)}.mk-c.dn{color:#5B9BFF}
+.spark{width:64px;height:18px;display:block}
+.mk-sep{height:1px;background:var(--edge);margin:4px 0}
+.mk-edit{background:none;border:0;color:var(--cyan);font:inherit;font-size:11px;cursor:pointer;padding:0}
