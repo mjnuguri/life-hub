@@ -509,7 +509,7 @@ JSON 하나만 출력: {"headline":"","best_temp":null,"best_humidity":null,"bes
 
 // 음성 비서 에코(ECHO) 의도 파싱 (모드 이름은 jarvis): {text, context:{now, routines[], cats[], cards[], ingredients[], cocktails[], apps[]}} → {intent, params, reply}
 // 실행(DB 조회·기록)은 앱이 하고, 여기서는 자연어 → 의도·파라미터 JSON만 만들어요 (GLM-5.3-Flash)
-const JARVIS_INTENTS = ["money_today", "money_add", "routine_done", "condition_log", "schedule_query", "event_add", "fridge_recipe", "bar_recommend", "open_app", "chat"];
+const JARVIS_INTENTS = ["money_today", "money_add", "routine_done", "condition_log", "schedule_query", "event_add", "fridge_recipe", "bar_recommend", "open_app", "weather", "chat"];
 // deno-lint-ignore no-explicit-any
 async function jarvis(key: string, body: any) {
   const text = clip(body.text, 500).trim();
@@ -522,6 +522,7 @@ async function jarvis(key: string, body: any) {
 [결제수단] ${clip(JSON.stringify(ctx.cards || []), 300)}
 [냉장고 재료(이름, 유통기한까지 남은 일수)] ${clip(JSON.stringify(ctx.ingredients || []), 1500)}
 [지금 만들 수 있는 칵테일] ${clip(JSON.stringify(ctx.cocktails || []), 2000)}
+[현재 날씨(참고용, 없으면 모름)] ${clip(ctx.weather, 300)}
 
 intent는 다음 중 하나:
 - money_today: 오늘 쓸 수 있는 생활비·남은 돈·예산·고정비 질문. params {}
@@ -533,9 +534,10 @@ intent는 다음 중 하나:
 - fridge_recipe: 냉장고 재료로 요리·야식 추천. reply에 위 재료만 써서 1~2개 추천 (유통기한 임박 재료 우선, 메뉴명 + 핵심 재료 + 한 줄 조리법)
 - bar_recommend: 칵테일·하이볼 추천. reply에 위 '만들 수 있는 칵테일' 중에서만 1개 골라 이름·재료·한 줄 이유 (없으면 없다고)
 - open_app: 앱 열기. params {"app":"money"|"bar"|"career"|"living"|"hobby"|"calendar"|"notes"|"dashboard"} (가계부=money, 홈바=bar, 커리어·공부·면접=career, 냉장고·살림=living, 노래방·게임·와일드리프트=hobby)
-- chat: 그 밖의 질문·잡담. reply에 답.
+- weather: 날씨·기온·비·눈·미세먼지·우산·옷차림 질문. params {"place":"말한 도시·지역 이름(예: 부산, 강남), 말 안 했으면 \"\"", "when":"now"|"today"|"tomorrow"|"YYYY-MM-DD"} (실제 날씨는 앱이 조회해서 답하니 reply는 비워도 됨)
+- chat: 그 밖의 모든 질문·잡담·추천 (오늘 뭐 먹을지, 점심 메뉴, 데이트 장소, 영화, 상식, 간단한 계산·번역, 기분 상담 등). 일반 지식으로 친절하게 바로 답해. "확인할 수 없다", "모른다"로 피하지 말고 구체적으로 추천해 (메뉴 추천이면 2~3개 + 한 줄 이유). [현재 날씨]가 있으면 날씨에 맞춰 추천해 (비 오면 국물, 더우면 시원한 것). 뉴스·주가·스포츠 결과처럼 실시간 정보만 모른다고 짧게 말해.
 상대 날짜("내일", "다음 주 금요일", "오후 3시")는 [지금] 기준으로 절대값으로 바꿔.
-reply: 차분한 비서 말투(존댓말, "~입니다", "~했습니다")로 1~2문장, 소리 내 읽기 좋게 이모지·기호·영문 약어 없이. 자기 이름은 한글로 "에코"라고 써 (자비스·JARVIS라고 하지 마). 기록·조회 의도는 짧게 확인 문장만.
+reply: 차분하고 다정한 비서 말투(존댓말, "~입니다", "~해요"도 자연스럽게)로 1~3문장, 소리 내 읽기 좋게 이모지·기호·영문 약어 없이. 자기 이름은 한글로 "에코"라고 써 (자비스·JARVIS라고 하지 마). 기록·조회 의도는 짧게 확인 문장만.
 JSON 하나만 출력: {"intent":"","params":{},"reply":""}
 
 [명령] ${text}`;

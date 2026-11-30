@@ -14,7 +14,7 @@ const J = { open: false, mini: false, state: "idle", muted: store.get("muted", f
 const APP_URL = { money: "../moneybook/", bar: "../homebar/", career: "../career-study/", living: "../home-living/", hobby: "../play-hobby/" };
 const APP_NAME = { money: "가계부", bar: "홈바", career: "커리어 앱", living: "홈 앤 리빙", hobby: "플레이 앤 하비", calendar: "캘린더", notes: "인박스", dashboard: "대시보드" };
 const MONEY_DEFAULT_CATS = [["food", "식비"], ["cafe", "카페·간식"], ["trans", "교통"], ["shop", "쇼핑"], ["home", "생활용품"], ["fun", "문화·여가"], ["health", "의료·건강"], ["gift", "경조사·선물"], ["etc", "기타"]].map(([id, name]) => ({ id, name }));
-const HINTS = ["오늘 쓸 수 있는 생활비 얼마야?", "방금 편의점에서 4,500원 현대카드로 썼어", "오늘 물 2L 마셨어", "오늘 컨디션 85점이야", "오늘 일정 알려줘", "내일 오후 3시에 강남역 약속 추가해 줘", "냉장고 재료로 야식 추천해 줘", "오늘 마실 하이볼 하나 추천해 줘", "가계부 열어줘"];
+const HINTS = ["오늘 날씨 어때?", "오늘 점심 뭐 먹지?", "오늘 쓸 수 있는 생활비 얼마야?", "방금 편의점에서 4,500원 현대카드로 썼어", "오늘 물 2L 마셨어", "오늘 컨디션 85점이야", "오늘 일정 알려줘", "내일 오후 3시에 강남역 약속 추가해 줘", "냉장고 재료로 야식 추천해 줘", "오늘 마실 하이볼 하나 추천해 줘", "가계부 열어줘"];
 const STATUS = { idle: "STANDBY", listening: "LISTENING", thinking: "PROCESSING", speaking: "RESPONDING", error: "ATTENTION" };
 
 // ---------- 화면 ----------
@@ -233,6 +233,82 @@ function speak(text){
     browserSpeak(text, res);
   });
 }
+// ---------- 날씨 (Open-Meteo: 무료·키 없음) ----------
+// 위치: 말한 지역 → 저장된 내 위치 → 브라우저 위치(처음 한 번 허용) → 서울. 좌표는 소수 둘째 자리(약 1km)로만 저장해요.
+const SEOUL = { lat: 37.57, lon: 126.98, name: "서울" };
+const WMO = c => c === 0 ? "맑음" : c <= 2 ? "구름 조금" : c === 3 ? "흐림" : c <= 48 ? "안개" : c <= 57 ? "이슬비" : c <= 67 ? "비" : c <= 77 ? "눈" : c <= 82 ? "소나기" : c <= 86 ? "눈보라" : "뇌우";
+const josa = (w, a, b) => { const c = w.charCodeAt(w.length - 1); return w + (c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? a : b); }; // 은/는
+const degK = t => { const n = Math.round(t); return n < 0 ? `영하 ${-n}도` : `${n}도`; };
+const dustGrade = (pm10, pm25) => { const g10 = pm10 == null ? 0 : pm10 <= 30 ? 1 : pm10 <= 80 ? 2 : pm10 <= 150 ? 3 : 4, g25 = pm25 == null ? 0 : pm25 <= 15 ? 1 : pm25 <= 35 ? 2 : pm25 <= 75 ? 3 : 4; return ["", "좋음", "보통", "나쁨", "매우 나쁨"][Math.max(g10, g25)] || ""; };
+function myCoords(){
+  const saved = store.get("geo", null); if (saved) return Promise.resolve(saved);
+  if (!navigator.geolocation) return Promise.resolve(SEOUL);
+  return new Promise(res => navigator.geolocation.getCurrentPosition(
+    p => { const g = { lat: +p.coords.latitude.toFixed(2), lon: +p.coords.longitude.toFixed(2), name: "계신 곳" }; store.set("geo", g); res(g); },
+    () => res(SEOUL), { timeout: 6000, maximumAge: 3600e3 }));
+}
+// 주요 지역 좌표 (Open-Meteo 한글 검색은 같은 이름의 작은 마을을 먼저 주는 경우가 많아서 직접 둠)
+const PLACES = {
+  서울: [37.57, 126.98], 부산: [35.18, 129.08], 대구: [35.87, 128.6], 인천: [37.46, 126.71], 광주: [35.16, 126.85], 대전: [36.35, 127.38], 울산: [35.54, 129.31], 세종: [36.48, 127.29],
+  수원: [37.26, 127.03], 성남: [37.42, 127.13], 분당: [37.38, 127.12], 판교: [37.39, 127.11], 용인: [37.24, 127.18], 고양: [37.66, 126.83], 일산: [37.68, 126.77], 부천: [37.5, 126.78], 안양: [37.39, 126.92], 의정부: [37.74, 127.03], 남양주: [37.64, 127.22], 화성: [37.2, 126.83], 평택: [36.99, 127.11], 파주: [37.76, 126.78], 김포: [37.62, 126.72], 하남: [37.54, 127.21],
+  춘천: [37.88, 127.73], 강릉: [37.75, 128.88], 속초: [38.21, 128.59], 원주: [37.34, 127.92], 청주: [36.64, 127.49], 천안: [36.81, 127.15], 전주: [35.82, 127.15], 여수: [34.76, 127.66], 목포: [34.81, 126.39], 순천: [34.95, 127.49],
+  포항: [36.02, 129.34], 경주: [35.86, 129.22], 안동: [36.57, 128.73], 구미: [36.12, 128.34], 창원: [35.23, 128.68], 김해: [35.23, 128.89], 진주: [35.18, 128.11], 통영: [34.85, 128.43], 거제: [34.88, 128.62],
+  제주: [33.5, 126.53], 서귀포: [33.25, 126.56],
+  강남: [37.5, 127.03], 서초: [37.48, 127.03], 송파: [37.51, 127.11], 잠실: [37.51, 127.1], 홍대: [37.56, 126.92], 마포: [37.56, 126.91], 신촌: [37.56, 126.94], 여의도: [37.52, 126.92], 종로: [37.57, 126.98], 명동: [37.56, 126.99], 성수: [37.54, 127.06], 건대: [37.54, 127.07], 이태원: [37.53, 126.99], 용산: [37.53, 126.97], 노원: [37.65, 127.06], 강서: [37.55, 126.85], 구로: [37.5, 126.89], 해운대: [35.16, 129.16], 서면: [35.16, 129.06],
+};
+async function placeCoords(place){
+  if (!place) return myCoords();
+  const key = place.replace(/\s+/g, "").replace(/(특별시|광역시|특별자치시|특별자치도|시|구|동|역)$/, "");
+  const hit = Object.keys(PLACES).find(k => key === k || key.startsWith(k));
+  if (hit) return { lat: PLACES[hit][0], lon: PLACES[hit][1], name: place.replace(/\s+/g, "") };
+  // 목록에 없으면 검색: 국내 결과 중 인구가 많은 곳을 우선
+  const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=10&language=ko&format=json`).then(x => x.json()).catch(() => null);
+  const list = (r && r.results) || [];
+  const g = list.filter(x => /^PPL/.test(x.feature_code || "")).sort((a, b) => (b.population || 0) - (a.population || 0))[0] || list[0];
+  return g ? { lat: g.latitude, lon: g.longitude, name: place } : null;
+}
+async function fetchWeather(g){
+  const q = `latitude=${g.lat}&longitude=${g.lon}&timezone=Asia%2FSeoul`;
+  const [w, a] = await Promise.all([
+    fetch(`https://api.open-meteo.com/v1/forecast?${q}&current=temperature_2m,apparent_temperature,weather_code,relative_humidity_2m,wind_speed_10m&hourly=precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3`).then(x => x.json()),
+    fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}&current=pm10,pm2_5`).then(x => x.json()).catch(() => null),
+  ]);
+  return { g, w, a };
+}
+// 대화 맥락용 짧은 요약 (30분 캐시) — "오늘 뭐 먹지?" 같은 추천에 날씨를 반영해요
+let wxCache = null;
+async function weatherBrief(){
+  if (wxCache && Date.now() - wxCache.at < 30 * 60e3) return wxCache.text;
+  const g = store.get("geo", null); if (!g) return "";
+  try { const { w, a } = await fetchWeather(g); const c = w.current, d = w.daily;
+    wxCache = { at: Date.now(), text: `${WMO(c.weather_code)}, ${Math.round(c.temperature_2m)}℃(체감 ${Math.round(c.apparent_temperature)}℃), 오늘 최고 ${Math.round(d.temperature_2m_max[0])}℃ 최저 ${Math.round(d.temperature_2m_min[0])}℃, 강수확률 ${d.precipitation_probability_max[0]}%, 미세먼지 ${dustGrade(a?.current?.pm10, a?.current?.pm2_5) || "모름"}` };
+    return wxCache.text; } catch (e) { return ""; }
+}
+async function weatherSay(p){
+  const C = H(), g = await placeCoords(String(p.place || "").trim());
+  if (!g) return { say: `${p.place} 지역을 찾지 못했습니다. 도시 이름으로 다시 말씀해 주세요.` };
+  const { w, a } = await fetchWeather(g), c = w.current, d = w.daily, where = g.name;
+  let idx = 0; const when = String(p.when || "now");
+  if (when === "tomorrow") idx = 1; else if (/^\d{4}-\d{2}-\d{2}$/.test(when)) idx = Math.max(0, Math.min(2, C.diffDays(when, C.today())));
+  const hi = d.temperature_2m_max[idx], lo = d.temperature_2m_min[idx], rain = d.precipitation_probability_max[idx];
+  let say;
+  if (idx === 0) {
+    const dust = dustGrade(a?.current?.pm10, a?.current?.pm2_5);
+    say = `지금 ${josa(where, "은", "는")} ${WMO(c.weather_code)}, ${degK(c.temperature_2m)}이고 체감 온도는 ${degK(c.apparent_temperature)}입니다. 오늘 최고 ${degK(hi)}, 최저 ${degK(lo)}${dust ? `, 미세먼지는 ${dust}` : ""}입니다.`;
+    // 남은 시간 중 비 올 확률이 50% 이상인 첫 시각
+    const nowH = new Date().getHours(), todayStr = C.today();
+    const k = w.hourly.time.findIndex((t, i) => t.startsWith(todayStr) && +t.slice(11, 13) >= nowH && w.hourly.precipitation_probability[i] >= 50);
+    if (k >= 0) { const h = +w.hourly.time[k].slice(11, 13); say += ` ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시쯤부터 ${w.hourly.weather_code[k] >= 71 && w.hourly.weather_code[k] <= 86 ? "눈" : "비"} 소식이 있으니 우산을 챙기세요.`; }
+    else if (rain >= 50) say += ` 비 올 확률이 ${rain}퍼센트라 우산을 챙기시는 게 좋겠습니다.`;
+    else say += c.apparent_temperature <= 0 ? " 많이 추우니 따뜻하게 입으세요." : c.apparent_temperature <= 8 ? " 쌀쌀하니 겉옷을 챙기세요." : c.apparent_temperature >= 30 ? " 더우니 물을 자주 드세요." : "";
+    if (dust === "나쁨" || dust === "매우 나쁨") say += " 미세먼지가 나쁘니 마스크를 챙기세요.";
+  } else {
+    say = `${idx === 1 ? "내일" : "모레"} ${josa(where, "은", "는")} ${WMO(d.weather_code[idx])}, 최고 ${degK(hi)}, 최저 ${degK(lo)}이고 비 올 확률은 ${rain}퍼센트입니다.${rain >= 50 ? " 우산을 챙기세요." : ""}`;
+  }
+  wxCache = null;
+  return { say, acts: (g === SEOUL && !p.place) ? `<button class="btn sm ghost" data-jv="geo">📍 내 위치로 날씨 받기</button>` : "" };
+}
+
 // ---------- 명령 처리 ----------
 function context(){
   const C = H(), S = C.S, st = S.ext.settings || {}, now = new Date();
@@ -253,7 +329,8 @@ async function handle(text){
   if (!C || !C.S.user) { setState("error"); typeOut($j("#jv-ai"), "먼저 로그인해 주세요."); return; }
   setState("thinking"); typeOut($j("#jv-ai"), "분석 중입니다…", 30);
   let r;
-  try { r = (await C.ai({ mode: "jarvis", text, context: context() })).result; }
+  const ctx = context(); ctx.weather = await Promise.race([weatherBrief(), new Promise(r => setTimeout(() => r(""), 1500))]);
+  try { r = (await C.ai({ mode: "jarvis", text, context: ctx })).result; }
   catch (e) { setState("error"); typeOut($j("#jv-ai"), e.message); speak(e.message); return; }
   let out;
   try { out = await run(r.intent, r.params || {}, r.reply || ""); }
@@ -353,6 +430,8 @@ async function run(intent, p, reply){
       if (v) return { say: `${APP_NAME[app]} 열겠습니다.`, after: () => { closeJarvis(); C.setView(v); } };
       return { say: "어떤 앱을 열지 알아듣지 못했습니다. 가계부, 홈바, 커리어, 냉장고, 취미 중에서 말씀해 주세요." };
     }
+    case "weather":
+      try { return await weatherSay(p); } catch (e) { return { say: "날씨 정보를 가져오지 못했습니다. 잠시 후 다시 물어봐 주세요." }; }
     default: return { say: reply || "죄송합니다, 다시 말씀해 주세요." };
   }
 }
@@ -372,6 +451,7 @@ document.addEventListener("click", async e => {
     case "close": closeJarvis(); break;
     case "dash": closeJarvis(); break;
     case "mic": listen(); break;
+    case "geo": store.set("geo", null); wxCache = null; { const g = await myCoords(); b.remove(); if (g === SEOUL) typeOut($j("#jv-ai"), "위치 권한이 없어 서울 기준으로 알려드립니다. 브라우저 설정에서 위치를 허용해 주세요."); else handle("오늘 날씨 알려줘"); } break;
     case "undo": if (J.undo) { const u = J.undo; J.undo = null; await u(); b.remove(); typeOut($j("#jv-ai"), "방금 실행한 작업을 취소했습니다."); speak("취소했습니다."); } break;
   }
 });

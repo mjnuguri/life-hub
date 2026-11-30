@@ -23,6 +23,8 @@
 - 의도 파싱: `ai` 함수 `jarvis` 모드(GLM-5.3-Flash)가 `{intent, params, reply}` JSON을 돌려주고, 실제 조회·기록은 앱에서 실행 (`jarvis.js`)
   - `money_today` 생활비 조회 / `money_add` → `transactions` INSERT / `routine_done`·`condition_log` → `hub_daily_logs` / `schedule_query` / `event_add` → `hub_events` / `fridge_recipe` / `bar_recommend` / `open_app`
   - 기록한 작업은 HUD의 '실행 취소'로 되돌릴 수 있어요
+  - `weather`: Open-Meteo(무료·키 없음)로 현재/오늘/내일 날씨·비 시각·미세먼지. 위치는 말한 지역 → 저장된 내 위치(약 1km 단위) → 브라우저 위치 → 서울
+  - `chat`: 메뉴 추천·상식·간단한 상담 등 일상 질문에 바로 답하고, 현재 날씨를 참고해 추천
 
 ## 다른 앱 연동 (에코의 지출 기록 외에는 읽기 전용)
 | 위젯 | 테이블·컬럼 |
