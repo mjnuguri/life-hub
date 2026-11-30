@@ -1,6 +1,6 @@
 // Life Hub 스탠바이 — 옆 화면(맥북)에 띄워 두는 '멀리서 흘끗 보는' 화면
 // 주소 뒤에 ?mode=standby 를 붙이면 켜져요. 큰 시계 · 날씨 · 다음 일정 카운트다운 · 남은 루틴/할 일 · 에코 오브
-// 밤(22시~6시)엔 붉은 저조도 화면, 화면 꺼짐 방지(Wake Lock)는 낮에만, 번인 방지로 1분마다 몇 픽셀씩 움직여요.
+// 밤(22시~6시)엔 호박색 밤 장면(달 모양·일출까지 남은 밤·별, 시간이 갈수록 어두워짐), 화면 꺼짐 방지(Wake Lock)는 낮에만, 번인 방지로 1분마다 몇 픽셀씩 움직여요.
 (() => {
 "use strict";
 const ON = !!window.LH_STANDBY || new URLSearchParams(location.search).get("mode") === "standby"; // standby.html(전용 앱) 또는 ?mode=standby
@@ -29,7 +29,7 @@ async function loadWx(){
   const g = coords();
   try {
     const [w, a] = await Promise.all([
-      fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,precipitation_probability,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FSeoul&forecast_days=2`).then(r => r.json()),
+      fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,precipitation_probability,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=Asia%2FSeoul&forecast_days=2`).then(r => r.json()),
       fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${g.lat}&longitude=${g.lon}&current=pm10,pm2_5&timezone=Asia%2FSeoul`).then(r => r.json()).catch(() => null),
     ]);
     wx = { w, a, place: g.name || "계신 곳" }; wxAt = Date.now(); paint();
@@ -86,11 +86,82 @@ function clockHtml(){
   return `<div class="sb-time num">${pad(h)}<i>:</i>${pad(d.getMinutes())}</div>
     <div class="sb-date">${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW[d.getDay()]}요일 · ${h < 6 ? "편안한 밤" : h < 12 ? "좋은 아침" : h < 18 ? "좋은 오후" : h < 22 ? "좋은 저녁" : "편안한 밤"}이에요</div>`;
 }
+// ---------- 밤 장면: 실제 달 모양 · 일출까지 남은 밤 · 희미한 별 ----------
+function moonPhase(d = new Date()){ const syn = 29.530588853, ref = Date.UTC(2000, 0, 6, 18, 14); return (((d - ref) / 864e5) % syn + syn) % syn / syn; }
+const moonName = p => p < .03 || p > .97 ? "그믐" : p < .22 ? "초승달" : p < .28 ? "상현달" : p < .47 ? "차오르는 달" : p < .53 ? "보름달" : p < .72 ? "기우는 달" : p < .78 ? "하현달" : "그믐달";
+function moonSvg(p){
+  const r = 40, c = 50, rx = Math.abs(Math.cos(p * 2 * Math.PI)) * r, wax = p < .5;
+  const limb = wax ? `M${c} ${c - r}A${r} ${r} 0 0 1 ${c} ${c + r}` : `M${c} ${c - r}A${r} ${r} 0 0 0 ${c} ${c + r}`;
+  const sweep = wax ? (p < .25 ? 0 : 1) : (p < .75 ? 0 : 1);
+  return `<svg viewBox="0 0 100 100" class="ns-moon" aria-hidden="true">
+    <defs><radialGradient id="mg" cx="45%" cy="40%" r="65%"><stop offset="0" stop-color="#F6D3A0"/><stop offset="1" stop-color="#C8894E"/></radialGradient>
+    <filter id="mb"><feGaussianBlur stdDeviation="6"/></filter></defs>
+    <circle cx="${c}" cy="${c}" r="${r + 6}" fill="#E9A867" opacity=".10" filter="url(#mb)"/>
+    <circle cx="${c}" cy="${c}" r="${r}" fill="#2A2018"/>
+    <path d="${limb}A${rx} ${r} 0 0 ${sweep} ${c} ${c - r}Z" fill="url(#mg)"/>
+    <circle cx="${c - 12}" cy="${c - 8}" r="5" fill="#000" opacity=".07"/><circle cx="${c + 9}" cy="${c + 12}" r="7" fill="#000" opacity=".06"/><circle cx="${c + 14}" cy="${c - 14}" r="3" fill="#000" opacity=".07"/>
+  </svg>`;
+}
+const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function nightSpan(now = new Date()){
+  // 밤의 시작(22:00)부터 일출까지
+  const start = new Date(now); if (now.getHours() < 12) start.setDate(start.getDate() - 1); start.setHours(22, 0, 0, 0);
+  let end = null;
+  const sr = wx && wx.w && wx.w.daily && wx.w.daily.sunrise;
+  if (sr) end = sr.map(x => new Date(x)).find(x => x > start);
+  if (!end) { end = new Date(start); end.setDate(end.getDate() + 1); end.setHours(7, 30, 0, 0); }
+  return { start, end, p: Math.min(1, Math.max(0, (now - start) / (end - start))) };
+}
+function arcHtml(){
+  const now = new Date(), { start, end, p } = nightSpan(now);
+  const W = 520, Hh = 120, cx = W / 2, R = 230, y0 = Hh - 6;
+  const a = Math.PI * (1 - p), x = cx + Math.cos(a) * R, y = y0 - Math.sin(a) * (Hh - 26);
+  const left = Math.max(0, Math.round((end - now) / 60000)), lh = Math.floor(left / 60), lm = left % 60;
+  const pathD = `M${cx - R} ${y0}A${R} ${Hh - 26} 0 0 1 ${cx + R} ${y0}`;
+  return `<div class="ns-arc">
+    <svg viewBox="0 0 ${W} ${Hh}" aria-hidden="true">
+      <path d="${pathD}" fill="none" stroke="#5A4330" stroke-width="1.2" stroke-dasharray="2 6" stroke-linecap="round"/>
+      <path d="${pathD}" fill="none" stroke="#C99260" stroke-width="1.6" stroke-linecap="round" pathLength="1" stroke-dasharray="${p} 1"/>
+      <line x1="${cx - R - 20}" x2="${cx + R + 20}" y1="${y0}" y2="${y0}" stroke="#3A2A1C" stroke-width="1"/>
+      <circle cx="${x}" cy="${y}" r="9" fill="#E9A867" opacity=".15"/><circle cx="${x}" cy="${y}" r="3.6" fill="#F0C38E"/>
+    </svg>
+    <div class="ns-arc-l"><span>${hm(start)}</span><span>일출 ${hm(end)}</span></div>
+    <div class="ns-left">해 뜨기까지 <b class="num">${lh ? lh + "시간 " : ""}${lm}분</b></div>
+  </div>`;
+}
+function nightHtml(g){
+  const d = new Date(), p = moonPhase(d), c = wx && wx.w && wx.w.current;
+  const next = g.ongoing ? `지금 · ${esc(g.ongoing.title)}` : g.next ? `${g.next.day > g.t ? "내일" : "오늘"} ${g.next.time} · ${esc(g.next.title)}` : "";
+  return `<div class="sb ns" id="sb">
+    <canvas id="ns-stars" aria-hidden="true"></canvas>
+    <div class="ns-top">${moonSvg(p)}<span class="ns-moon-l">${moonName(p)}</span></div>
+    <div class="sb-time num">${pad(d.getHours())}<i>:</i>${pad(d.getMinutes())}</div>
+    <div class="ns-date">${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW[d.getDay()]}요일${c ? ` <span class="ns-dot">·</span> ${Math.round(c.temperature_2m)}° ${WX(c.weather_code)[1]}` : ""}</div>
+    ${arcHtml()}
+    ${next ? `<div class="ns-next">${next}</div>` : ""}
+    <button class="sb-orb" data-sb="echo" title="에코 부르기" aria-label="에코 부르기"><canvas id="sb-orb" width="240" height="240"></canvas></button>
+    <div class="sb-corner"><a href="./" class="sb-exit">대시보드 ›</a></div>
+  </div>`;
+}
+// 별: 위치는 고정, 아주 천천히 반짝 (초당 8번만 그려서 가볍게)
+let starT = 0, STARS = null;
+function stars(){
+  clearTimeout(starT);
+  const cv = document.getElementById("ns-stars"); if (!cv) { starT = setTimeout(stars, 2000); return; }
+  const W = cv.clientWidth, Hh = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); }
+  if (!STARS) { let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; STARS = Array.from({ length: 90 }, () => ({ x: rnd(), y: Math.pow(rnd(), 1.4) * .85, r: .4 + rnd() * 1.1, ph: rnd() * 6.28, sp: .3 + rnd() * .7 })); }
+  const ctx = cv.getContext("2d"), s = performance.now() / 1000;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, Hh);
+  for (const st of STARS) { const a = .18 + .22 * (.5 + .5 * Math.sin(s * st.sp + st.ph)); ctx.fillStyle = `rgba(240,205,160,${a})`; ctx.beginPath(); ctx.arc(st.x * W, st.y * Hh, st.r, 0, 6.283); ctx.fill(); }
+  starT = setTimeout(stars, 125);
+}
 function html(){
   const C = H(); if (!C || !C.S.user) return `<div class="sb"><div class="sb-left">${clockHtml()}</div></div>`;
   const g = agenda(), n = night();
   document.body.classList.toggle("sb-night", n);
   document.body.style.setProperty("--sb-dim", n ? nightDim() : 1);
+  if (n) return nightHtml(g);
   return `<div class="sb" id="sb">
     <section class="sb-left">${clockHtml()}${n ? "" : wxHtml()}</section>
     <section class="sb-right">${nextHtml(g)}${n ? "" : listHtml(g) + doHtml()}</section>
@@ -151,5 +222,5 @@ if (ON) {
   document.addEventListener("click", keepAwake, { once: true }); // Safari는 처음 한 번 눌러야 허용하기도 해요
   window.addEventListener("hub:ready", () => { orb(); loadWx(); keepAwake(); });
 }
-window.Standby = { on: ON, html, after(){ shift(); } };
+window.Standby = { on: ON, html, after(){ shift(); if (night()) stars(); } };
 })();
