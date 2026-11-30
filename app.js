@@ -22,11 +22,11 @@ const linkify = s => esc(s).replace(/(https?:\/\/[^\s<]+)/g, u => `<a href="${u}
 
 // ---------- 고정 목록 ----------
 const APPS = [
-  { k: "money", name: "Money", url: "../moneybook/", emoji: "📖" },
-  { k: "bar", name: "Home Bar", url: "../homebar/", emoji: "🍸" },
-  { k: "career", name: "Career", url: "../career-study/", emoji: "💼" },
-  { k: "living", name: "Living", url: "../home-living/", emoji: "🏠" },
-  { k: "hobby", name: "Hobby", url: "../play-hobby/", emoji: "🎮" },
+  { k: "money", name: "Money", url: "../moneybook/", emoji: "📖", glow: "#3D6BFF" },
+  { k: "bar", name: "Home Bar", url: "../homebar/", emoji: "🍸", glow: "#E39B3B" },
+  { k: "career", name: "Career", url: "../career-study/", emoji: "💼", glow: "#5B82FF" },
+  { k: "living", name: "Living", url: "../home-living/", emoji: "🏠", glow: "#2FD3A0" },
+  { k: "hobby", name: "Hobby", url: "../play-hobby/", emoji: "🎮", glow: "#FF4F8B" },
 ];
 const DEFAULT_ROUTINES = [{ id: "water", name: "물 2L", icon: "💧" }, { id: "vitamin", name: "영양제", icon: "💊" }, { id: "workout", name: "운동", icon: "🏃" }, { id: "sleepenv", name: "수면 환경 세팅", icon: "🌙" }];
 const COND = [[20, "😫"], [40, "😕"], [60, "😐"], [80, "🙂"], [100, "🤩"]];
@@ -201,18 +201,16 @@ const greet = () => { const h = new Date().getHours(); return h < 5 ? "늦은 �
 
 // ---------- 대시보드 ----------
 function viewDash(){
-  const dock = APPS.map(a => `<a class="app-ic" href="${a.url}"><span class="tile">${a.emoji}<img src="${a.url}icons/icon-192.png" alt="" onerror="this.remove()"></span><span>${a.name}</span></a>`).join("");
-  return `<div class="top">
-    <div class="row spread" style="align-items:flex-end"><div><div class="hud">LIFE HUB // PERSONAL OS</div><h1>${greet()}</h1></div><span class="clock" id="clock">${clockText()}</span></div>
-    ${errBox()}
-    <nav class="glass dock" aria-label="앱 런처">${dock}</nav>
-    <div style="position:relative"><label class="glass search glow"><span aria-hidden="true">⌕</span><input id="q" placeholder="통합 검색: 메모, 일정, 식재료, 애창곡, 챔피언, 지원 기업…" value="${esc(S.q)}" autocomplete="off"></label><div id="sres">${searchHtml()}</div></div>
-  </div>
-  <div class="grid" style="gap:16px">
-    ${routineWidget()}
-    ${sleepWidget()}
-    <div class="hud" style="margin-top:6px">LINKED APPS // 실시간 요약</div>
-    <div class="widgets">${moneyWidget()}${careerWidget()}${livingWidget()}${barHobbyWidget()}</div>
+  const dock = APPS.map(a => `<a class="app-ic" href="${a.url}" title="${a.name}" aria-label="${a.name} 열기" style="--g:${a.glow}"><span class="tile">${a.emoji}<img src="${a.url}icons/icon-192.png" alt="" onerror="this.remove()"></span><span class="lbl">${a.name}</span></a>`).join("");
+  return `<header class="glass hbar">
+    <div class="hgreet"><div class="hud">LIFE HUB // PERSONAL OS</div><b>${greet()}</b><span class="clock" id="clock">${clockText()}</span></div>
+    <nav class="dock" aria-label="앱 런처">${dock}</nav>
+    <div class="hsearch"><label class="search"><span aria-hidden="true">⌕</span><input id="q" placeholder="통합 검색: 메모, 일정, 식재료, 애창곡, 챔피언…" value="${esc(S.q)}" autocomplete="off"><kbd class="kbd">⌘K</kbd></label><div id="sres">${searchHtml()}</div></div>
+  </header>
+  ${errBox()}
+  <div class="bento">
+    <div class="bmain">${routineWidget()}${sleepWidget()}</div>
+    <aside class="bside"><div class="hud">LINKED APPS // LIVE</div>${moneyWidget()}${careerWidget()}${livingHobbyWidget()}</aside>
   </div>`;
 }
 function routineWidget(){
@@ -226,19 +224,23 @@ function routineWidget(){
       <div class="week">${w.bars.map(b => `<div class="${b.d === today() ? "today" : ""}"><i><s style="height:${b.r * 100}%"></s></i>${DOW[D(b.d).getDay()]}</div>`).join("")}</div></div>
   </section>`;
 }
-function sliderHtml(id, label, val, min, max, step, unit, def){
-  return `<div class="slider"><div class="row"><span class="label">${label}</span><output id="${id}-o">${val == null ? "—" : `${val}${unit}`}</output></div><input type="range" id="${id}" data-log="${id}" min="${min}" max="${max}" step="${step}" value="${val ?? def}" aria-label="${label}"></div>`;
+const SL = { condition: [0, 100, 5, 60], sleep_hours: [0, 12, 0.5, 7.5], room_temp: [15, 32, 0.5, 22], humidity: [20, 90, 5, 50] };
+const fmtLog = (k, v) => k === "sleep_hours" ? Number(v).toFixed(1) + "h" : k === "room_temp" ? Number(v).toFixed(1) + "°C" : k === "humidity" ? Math.round(v) + "%" : String(Math.round(v));
+const fillPct = (k, v) => { const [mn, mx] = SL[k]; return ((v - mn) / (mx - mn) * 100).toFixed(1) + "%"; };
+function sliderHtml(k, label, val){
+  const [mn, mx, step, def] = SL[k], v = val ?? def;
+  return `<div class="slider ${val == null ? "is-def" : ""}" id="${k}-w"><div class="row"><span class="label">${label}</span><span><span class="defl">DEFAULT</span> <output id="${k}-o">${fmtLog(k, v)}</output></span></div><input type="range" id="${k}" data-log="${k}" min="${mn}" max="${mx}" step="${step}" value="${v}" style="--fill:${fillPct(k, v)}" aria-label="${label}"></div>`;
 }
 function sleepWidget(){
   const l = todayLog(), st = sleepStats(), ins = S.insight;
   return `<section class="glass pad grid" style="gap:16px">
     <div class="row spread"><div><div class="hud">SLEEP · CONDITION</div><h2 style="margin:2px 0 0">수면 & 컨디션 퀵 로그 <small>오늘 아침 기준</small></h2></div><span class="note num">${st.n}일 누적</span></div>
     <div class="row" style="gap:18px;align-items:center;flex-wrap:nowrap">
-      <div class="gauge" style="--p:${l.condition ?? 0}"><span><b>${l.condition ?? "--"}</b><span class="note">/100</span></span></div>
+      <div class="gauge ${l.condition == null ? "ready" : ""}" style="--p:${l.condition ?? 0}"><span>${l.condition == null ? `<b class="rd">READY</b><span class="hud" style="font-size:9px">LOG · 0–100</span>` : `<b>${l.condition}</b><span class="note">/100</span>`}</span></div>
       <div class="grid" style="gap:10px;flex:1;min-width:0"><div class="cond">${COND.map(([v, e]) => `<button data-cond="${v}" aria-pressed="${l.condition === v}" aria-label="컨디션 ${v}">${e}<small>${v}</small></button>`).join("")}</div>
-        ${sliderHtml("condition", "기상 컨디션", l.condition, 0, 100, 5, "", 60)}</div>
+        ${sliderHtml("condition", "기상 컨디션", l.condition)}</div>
     </div>
-    <div class="grid g3">${sliderHtml("sleep_hours", "수면 시간", l.sleep_hours, 0, 12, 0.5, "h", 7)}${sliderHtml("room_temp", "방 온도", l.room_temp, 15, 32, 0.5, "℃", 23)}${sliderHtml("humidity", "습도", l.humidity, 20, 90, 5, "%", 50)}</div>
+    <div class="grid g3">${sliderHtml("sleep_hours", "수면 시간", l.sleep_hours)}${sliderHtml("room_temp", "방 온도", l.room_temp)}${sliderHtml("humidity", "습도", l.humidity)}</div>
     <div class="tog"><button data-tog="alcohol" aria-pressed="${!!l.alcohol}">🍺 전날 음주</button><button data-tog="caffeine" aria-pressed="${!!l.caffeine}">☕ 오후 카페인</button></div>
     <div class="brief">
       <div class="row spread"><span class="hud">AI CONDITION INSIGHT</span><button class="btn sm" data-act="insight" ${S.ibusy || st.n < 3 ? "disabled" : ""}>${S.ibusy ? "분석 중…" : ins ? "다시 분석" : "AI 브리핑"}</button></div>
@@ -265,40 +267,33 @@ async function runInsight(){
 const wErr = k => S.extErr[k] ? `<span class="pill r">${esc(S.extErr[k])}</span>` : "";
 function moneyWidget(){
   const m = moneySummary();
-  return `<a class="glass wd glow" href="../moneybook/"><div class="wh"><b>📖 Money</b><span class="hud">BUDGET</span></div>
-    ${m ? `<div><span class="note">오늘 쓸 수 있는 생활비</span><div class="metric">${won(m.perDay)}</div><span class="note num">남은 생활비 ${won(m.left)} · ${m.daysLeft}일 남음</span></div>
-      <div class="mini"><span>7일 내 고정비</span><span>${won(m.soonSum)}</span></div>
-      ${m.soon.slice(0, 3).map(f => `<div class="mini"><span>${esc(f.name)} <span class="pill a">${f.in === 0 ? "오늘" : dday(f.in)}</span></span><span>${won(f.amount)}</span></div>`).join("")}`
+  return `<a class="glass wd glow" href="../moneybook/" style="--g:#3D6BFF"><div class="wh"><b>📖 Money</b><span class="hud">BUDGET</span></div>
+    ${m ? `<div class="row spread" style="align-items:flex-end"><div><span class="note">오늘 쓸 수 있는 생활비</span><div class="metric">${won(m.perDay)}</div></div><span class="note num" style="text-align:right">남은 ${man(m.left)}원<br>${m.daysLeft}일 남음</span></div>
+      <div class="mini"><span>7일 내 고정비 ${m.soon.length}건</span><span>${won(m.soonSum)}</span></div>
+      ${m.soon.slice(0, 2).map(f => `<div class="mini"><span>${esc(f.name)} <span class="pill a">${f.in === 0 ? "오늘" : dday(f.in)}</span></span><span>${won(f.amount)}</span></div>`).join("")}`
     : `<span class="note">${wErr("settings") || "Money📖에서 월급·예산을 설정하면 여기 요약이 떠요."}</span>`}</a>`;
 }
 function careerWidget(){
   const c = careerSummary();
-  if (!c) return `<a class="glass wd glow" href="../career-study/"><div class="wh"><b>💼 Career</b><span class="hud">STUDY</span></div><span class="note">${wErr("quizzes") || "Career & Study 데이터가 아직 없어요."}</span></a>`;
+  if (!c) return `<a class="glass wd glow" href="../career-study/" style="--g:#5B82FF"><div class="wh"><b>💼 Career</b><span class="hud">STUDY</span></div><span class="note">${wErr("quizzes") || "Career & Study 데이터가 아직 없어요."}</span></a>`;
   const r = Math.min(1, c.done / c.goal), nd = c.next ? diffDays(c.next.day, today()) : null;
-  return `<a class="glass wd glow" href="../career-study/"><div class="wh"><b>💼 Career</b><span class="hud">STUDY · JOB</span></div>
-    <div><span class="note">오늘의 문제 풀이</span><div class="metric">${c.done}<small> / ${c.goal}문제</small></div></div>
+  return `<a class="glass wd glow" href="../career-study/" style="--g:#5B82FF"><div class="wh"><b>💼 Career</b><span class="hud">STUDY · JOB</span></div>
+    <div class="row spread" style="align-items:flex-end"><div><span class="note">오늘의 문제 풀이</span><div class="metric">${c.done}<small> / ${c.goal}</small></div></div><span class="note num">오답 ${c.wrongLeft}개</span></div>
     <div class="prog"><i style="width:${r * 100}%"></i></div>
-    <div class="mini"><span>복습할 오답</span><span>${c.wrongLeft}개</span></div>
     ${c.next ? `<div class="mini"><span>🎤 ${esc(c.next.title)}${c.next.time ? ` ${esc(c.next.time)}` : ""}</span><span class="pill v">${dday(nd)}</span></div>` : `<div class="mini"><span>예정된 면접</span><span>없음</span></div>`}
     ${c.deadline ? `<div class="mini"><span>📌 ${esc(c.deadline.company)} 마감</span><span class="pill c">${dday(diffDays(c.deadline.deadline, today()))}</span></div>` : ""}</a>`;
 }
-function livingWidget(){
-  const l = livingSummary();
-  if (!l) return `<a class="glass wd glow" href="../home-living/"><div class="wh"><b>🏠 Living</b><span class="hud">FRIDGE</span></div><span class="note">${wErr("ings") || "Home & Living 데이터가 아직 없어요."}</span></a>`;
-  return `<a class="glass wd glow" href="../home-living/"><div class="wh"><b>🏠 Living</b><span class="hud">FRIDGE · SUPPLY</span></div>
-    <div class="row spread"><div><span class="note">유통기한 3일 이내</span><div class="metric" style="color:${l.urgent.length ? "var(--amber)" : "inherit"}">${l.urgent.length}<small> 개</small></div></div><div style="text-align:right"><span class="note">교체할 소모품</span><div class="metric">${l.due.length}<small> 개</small></div></div></div>
-    ${l.urgent.slice(0, 3).map(x => `<div class="mini"><span>🥬 ${esc(x.name)}</span><span class="pill ${x.d <= 0 ? "r" : "a"}">${x.d < 0 ? `${-x.d}일 지남` : dday(x.d)}</span></div>`).join("")}
-    ${l.due.slice(0, 2).map(x => `<div class="mini"><span>🧴 ${esc(x.name)}</span><span class="pill ${x.d <= 0 ? "r" : "c"}">${x.d <= 0 ? "교체 시기" : dday(x.d)}</span></div>`).join("")}
-    ${!l.urgent.length && !l.due.length ? `<span class="note">급한 재료나 소모품이 없어요 ✓</span>` : ""}</a>`;
-}
-function barHobbyWidget(){
-  const c = cocktail(), w = wrSummary();
-  return `<div class="glass wd"><div class="wh"><b>🍸 Bar & 🎮 Hobby</b><span class="hud">TONIGHT</span></div>
-    <a href="../homebar/" style="color:inherit;text-decoration:none;display:grid;gap:2px"><span class="note">오늘의 추천 칵테일</span>
-      ${c && c.r ? `<div style="font-size:18px;font-weight:800">${esc(c.r.name)} <span class="note num">${esc(c.r.en)}</span></div><span class="note">${esc(c.r.ings.filter(g => g.ml).map(g => `${window.HB.kindLabel(g.k)} ${g.ml}ml`).join(" · "))}</span><span class="note num" style="font-size:11px">지금 만들 수 있는 ${c.count}잔 중</span>`
-      : c && c.none ? `<span class="note">지금 재고로 만들 수 있는 칵테일이 없어요</span>` : `<span class="note">${S.ext.bar ? "레시피 불러오는 중…" : wErr("bar") || "Home Bar에 재고를 등록하면 추천해요"}</span>`}</a>
-    <a href="../play-hobby/" style="color:inherit;text-decoration:none;display:grid;gap:4px;border-top:1px solid rgba(255,255,255,.07);padding-top:10px"><span class="note">와일드리프트 최근 ${w ? w.n : 0}판</span>
-      ${w ? `<div class="metric" style="color:${w.rate >= .5 ? "var(--lime)" : "var(--red)"}">${Math.round(w.rate * 100)}%<small> ${w.w}승 ${w.n - w.w}패</small></div><div class="row" style="gap:3px">${w.last.map(m => `<span class="pill ${m.result === "승" ? "g" : "r"}" title="${esc(m.champion)}">${m.result === "승" ? "W" : "L"}</span>`).join("")}</div>` : `<span class="note">${wErr("matches") || "전적을 기록하면 승률이 떠요"}</span>`}</a></div>`;
+function livingHobbyWidget(){
+  const l = livingSummary(), c = cocktail(), w = wrSummary();
+  const living = !l ? `<span class="note">${wErr("ings") || "Home & Living 데이터가 아직 없어요."}</span>`
+    : `<div class="row" style="gap:6px">${[...l.urgent.slice(0, 3).map(x => `<span class="pill ${x.d <= 0 ? "r" : "a"}">🥬 ${esc(x.name)} ${x.d < 0 ? `+${-x.d}` : dday(x.d)}</span>`), ...l.due.slice(0, 2).map(x => `<span class="pill ${x.d <= 0 ? "r" : "c"}">🧴 ${esc(x.name)} ${x.d <= 0 ? "교체" : dday(x.d)}</span>`)].join("") || `<span class="note">급한 재료·소모품 없음 ✓</span>`}</div>`;
+  const bar = c && c.r ? `<b>${esc(c.r.name)}</b> <span class="note">${esc(c.r.ings.filter(g => g.ml).map(g => window.HB.kindLabel(g.k)).join(" · "))}</span>`
+    : c && c.none ? `<span class="note">지금 재고로 만들 수 있는 잔이 없어요</span>` : `<span class="note">${S.ext.bar ? "레시피 불러오는 중…" : wErr("bar") || "Home Bar 재고 없음"}</span>`;
+  const wr = w ? `<b class="num" style="color:${w.rate >= .5 ? "var(--lime)" : "var(--red)"}">${Math.round(w.rate * 100)}%</b> <span class="note num">${w.w}W ${w.n - w.w}L</span><span class="wl">${w.last.map(m => `<i class="${m.result === "승" ? "w" : "l"}" title="${esc(m.champion)}"></i>`).join("")}</span>` : `<span class="note">${wErr("matches") || "전적 없음"}</span>`;
+  return `<div class="glass wd" style="--g:#2FD3A0"><div class="wh"><b>🏠 Living & 🎮 Hobby</b><span class="hud">TONIGHT</span></div>
+    <a class="sub" href="../home-living/"><span class="note">유통기한 3일 이내 <b class="num" style="color:${l && l.urgent.length ? "var(--amber)" : "inherit"}">${l ? l.urgent.length : 0}</b> · 교체할 소모품 <b class="num">${l ? l.due.length : 0}</b></span>${living}</a>
+    <a class="sub" href="../homebar/"><span class="note">🍸 오늘의 칵테일${c && c.r ? ` <span class="num">(${c.count}잔 가능)</span>` : ""}</span><span>${bar}</span></a>
+    <a class="sub" href="../play-hobby/"><span class="note">🎮 와일드리프트 최근 ${w ? w.n : 0}판</span><span class="row" style="gap:8px">${wr}</span></a></div>`;
 }
 
 // ---------- 통합 검색 ----------
@@ -547,8 +542,9 @@ document.addEventListener("click", async e => {
 });
 document.addEventListener("input", e => {
   const el = e.target;
-  if (el.dataset.log) { const v = Number(el.value), l = todayLog(); l[el.dataset.log] = v; const o = $(`#${el.id}-o`), unit = { sleep_hours: "h", room_temp: "℃", humidity: "%" }[el.id] || ""; if (o) o.textContent = v + unit;
-    if (el.id === "condition") { const g = document.querySelector(".gauge"); if (g) { g.style.setProperty("--p", v); g.querySelector("b").textContent = v; } document.querySelectorAll("[data-cond]").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.cond === v))); }
+  if (el.dataset.log) { const k = el.dataset.log, v = Number(el.value), l = todayLog(); l[k] = v; const o = $(`#${k}-o`); if (o) o.textContent = fmtLog(k, v);
+    el.style.setProperty("--fill", fillPct(k, v)); const w = $(`#${k}-w`); if (w) w.classList.remove("is-def");
+    if (k === "condition") { const g = document.querySelector(".gauge"); if (g) { g.classList.remove("ready"); g.style.setProperty("--p", v); g.querySelector("span").innerHTML = `<b>${v}</b><span class="note">/100</span>`; } document.querySelectorAll("[data-cond]").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.cond === v))); }
     saveLog(); return; }
   if (el.id === "q") { S.q = el.value; $("#sres").innerHTML = searchHtml(); return; }
   if (el.id === "n-in") { el.style.height = "auto"; el.style.height = Math.min(200, el.scrollHeight) + "px"; }
