@@ -33,10 +33,10 @@ function mount(){
     <div class="jv-say" aria-live="polite"><div class="jv-user" id="jv-user"></div><div class="jv-ai" id="jv-ai"></div><div class="jv-acts" id="jv-acts"></div></div>
     <form class="jv-input" id="jv-form" onsubmit="return false"><input id="jv-text" placeholder="말하거나 입력하세요 (Enter)" autocomplete="off"><button type="button" class="jv-ic" data-jv="mic" aria-label="음성 입력">🎙</button></form>
     <div class="jv-hints">${HINTS.map(h => `<button data-jvhint="${esc(h)}">${esc(h)}</button>`).join("")}</div>
-    <div class="jv-foot note"><span>⌘K · ⌥Space 열기 · Esc 닫기</span><button class="jv-link" data-jv="dash" id="jv-dash">대시보드로 ›</button></div>
+    <div class="jv-foot note"><label class="jv-vsel">🗣 <select id="jv-voice" aria-label="자비스 목소리"></select></label><span>⌘K · ⌥Space · Esc</span><button class="jv-link" data-jv="dash" id="jv-dash">대시보드로 ›</button></div>
   </div>`;
   document.body.appendChild(el);
-  paintMute();
+  paintMute(); paintVoices();
 }
 function paintMute(){ const b = $j("#jv-mute"); if (b) { b.textContent = J.muted ? "🔇" : "🔊"; b.setAttribute("aria-pressed", String(J.muted)); b.title = J.muted ? "음성 답변 꺼짐" : "음성 답변 켜짐"; } }
 function setState(s, label){
@@ -122,11 +122,24 @@ function listen(){
 function stopListen(){ if (J.rec) { try { J.rec.onend = null; J.rec.abort(); } catch (e) {} J.rec = null; } }
 
 // ---------- 음성 합성(TTS): 차분한 중저음 ----------
-let voice = null;
+// 남성 목소리 우선: macOS의 한국어 Reed·Eddy·Rocko·Grandpa, 그 밖의 남성 목소리 → 없으면 첫 한국어 목소리
+const MALE_ORDER = [/^reed\b/i, /^eddy\b/i, /^rocko\b/i, /minsu|injoon|jinho|hyunsu|male|남성/i, /^grandpa\b/i];
+const FEMALE = /yuna|유나|sora|소라|flo\b|sandy|shelley|grandma|google|female|여성/i;
+let voice = null, koVoices = [];
+const isMale = v => !!v && !FEMALE.test(v.name);
 function pickVoice(){
   if (!TTS) return;
-  const ko = TTS.getVoices().filter(v => /^ko/i.test(v.lang));
-  voice = ko.find(v => /minsu|injoon|jinho|hyun|male|남/i.test(v.name)) || ko.find(v => /google/i.test(v.name)) || ko[0] || null;
+  koVoices = TTS.getVoices().filter(v => /^ko/i.test(v.lang));
+  const saved = store.get("voice", "");
+  voice = koVoices.find(v => v.name === saved) || null;
+  if (!voice) for (const re of MALE_ORDER) { voice = koVoices.find(v => re.test(v.name)); if (voice) break; }
+  if (!voice) voice = koVoices[0] || null;
+  paintVoices();
+}
+function paintVoices(){
+  const sel = $j("#jv-voice"); if (!sel) return;
+  sel.innerHTML = koVoices.length ? koVoices.map(v => `<option value="${esc(v.name)}" ${voice && v.name === voice.name ? "selected" : ""}>${esc(v.name.replace(/\s*\(.*\)$/, ""))}${isMale(v) ? " · 남" : ""}</option>`).join("") : `<option>한국어 목소리 없음</option>`;
+  sel.disabled = !koVoices.length;
 }
 if (TTS) { pickVoice(); TTS.addEventListener?.("voiceschanged", pickVoice); }
 function speak(text){
@@ -134,7 +147,7 @@ function speak(text){
     if (J.muted || !TTS || !text) { setState("idle"); res(); return; }
     TTS.cancel();
     const u = new SpeechSynthesisUtterance(text.replace(/[•·]/g, ", "));
-    u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = 1.02; u.pitch = .78; u.volume = 1;
+    u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = 1.0; u.pitch = isMale(voice) ? .92 : .78; u.volume = 1;
     u.onstart = () => setState("speaking");
     u.onboundary = () => { J.pulse = .5; };
     u.onend = u.onerror = () => { if (J.state === "speaking") setState("idle"); res(); };
@@ -276,6 +289,12 @@ document.addEventListener("click", async e => {
     case "mic": listen(); break;
     case "undo": if (J.undo) { const u = J.undo; J.undo = null; await u(); b.remove(); typeOut($j("#jv-ai"), "방금 실행한 작업을 취소했습니다."); speak("취소했습니다."); } break;
   }
+});
+document.addEventListener("change", e => {
+  if (e.target.id !== "jv-voice") return;
+  voice = koVoices.find(v => v.name === e.target.value) || voice; store.set("voice", voice ? voice.name : "");
+  if (J.muted) { J.muted = false; store.set("muted", false); paintMute(); }
+  speak("안녕하세요. 이 목소리로 안내하겠습니다.");
 });
 document.addEventListener("keydown", e => {
   const k = (e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K");
