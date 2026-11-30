@@ -561,7 +561,7 @@ document.addEventListener("keydown", e => {
 window.addEventListener("online", loadAll);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !MOD) loadAll(); });
 
-// J.A.R.V.I.S.(jarvis.js)가 같은 상태·저장 함수를 쓰도록 내보내요
+// 음성 비서 에코(jarvis.js)가 같은 상태·저장 함수를 쓰도록 내보내요
 window.HubCore = { S, get sb(){ return sb; }, ai, todayLog, saveLog, streak, moneySummary, livingSummary, cocktail, itemsIn, render, cache, APPS, today, addDays, diffDays, D, DOW, pad, won, md, uid, toast, isModalOpen: () => !!MOD,
   setView(v){ S.view = v; LS.set("view", v); render(); window.scrollTo(0, 0); } };
 function boot(){

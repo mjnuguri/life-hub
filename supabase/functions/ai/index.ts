@@ -2,7 +2,7 @@
 // Z.ai(GLM) API 키를 서버에만 두고, 로그인한 사용자만 하루 사용량 안에서 호출하게 해요.
 // 필요한 비밀값(Edge Functions → Secrets): ZAI_API_KEY
 // 선택: ZAI_MODEL_CHAT(기본 glm-5.3-flash), ZAI_MODEL_REPORT(기본 glm-5.3), AI_DAILY_LIMIT(기본 100)
-// 선택: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION(예: koreacentral), AZURE_TTS_VOICE(기본 ko-KR-InJoonNeural) — 자비스 음성(tts 모드)
+// 선택: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION(예: koreacentral), AZURE_TTS_VOICE(기본 ko-KR-InJoonNeural) — 음성 비서 에코의 목소리(tts 모드)
 // 이 파일이 최신 원본이에요 (Money📖·Home Bar🍸·Career & Study·Home & Living·Play & Hobby·Life Hub 공용). 배포: life-hub 폴더에서
 //   npx supabase@2 functions deploy ai --project-ref qydxvhydponohecpkfks --use-api
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -507,7 +507,7 @@ JSON 하나만 출력: {"headline":"","best_temp":null,"best_humidity":null,"bes
   return json({ result });
 }
 
-// J.A.R.V.I.S. 의도 파싱: {text, context:{now, routines[], cats[], cards[], ingredients[], cocktails[], apps[]}} → {intent, params, reply}
+// 음성 비서 에코(ECHO) 의도 파싱 (모드 이름은 jarvis): {text, context:{now, routines[], cats[], cards[], ingredients[], cocktails[], apps[]}} → {intent, params, reply}
 // 실행(DB 조회·기록)은 앱이 하고, 여기서는 자연어 → 의도·파라미터 JSON만 만들어요 (GLM-5.3-Flash)
 const JARVIS_INTENTS = ["money_today", "money_add", "routine_done", "condition_log", "schedule_query", "event_add", "fridge_recipe", "bar_recommend", "open_app", "chat"];
 // deno-lint-ignore no-explicit-any
@@ -515,7 +515,7 @@ async function jarvis(key: string, body: any) {
   const text = clip(body.text, 500).trim();
   if (!text) return json({ error: "명령이 비어 있어요" }, 400);
   const ctx = body.context || {};
-  const prompt = `너는 개인 OS "Life Hub"의 음성 비서 J.A.R.V.I.S.야. 사용자의 한국어 음성 명령(음성 인식 결과라 오타·띄어쓰기 오류가 있을 수 있음)을 의도와 파라미터로 바꿔.
+  const prompt = `너는 개인 OS "Life Hub"의 음성 비서 "에코(ECHO)"야. 사용자의 한국어 음성 명령(음성 인식 결과라 오타·띄어쓰기 오류가 있을 수 있음)을 의도와 파라미터로 바꿔.
 [지금] ${clip(ctx.now, 40)}
 [오늘 루틴] ${clip(JSON.stringify(ctx.routines || []), 600)}
 [가계부 지출 카테고리 id=이름] ${clip(JSON.stringify(ctx.cats || []), 900)}
@@ -535,7 +535,7 @@ intent는 다음 중 하나:
 - open_app: 앱 열기. params {"app":"money"|"bar"|"career"|"living"|"hobby"|"calendar"|"notes"|"dashboard"} (가계부=money, 홈바=bar, 커리어·공부·면접=career, 냉장고·살림=living, 노래방·게임·와일드리프트=hobby)
 - chat: 그 밖의 질문·잡담. reply에 답.
 상대 날짜("내일", "다음 주 금요일", "오후 3시")는 [지금] 기준으로 절대값으로 바꿔.
-reply: 자비스 말투(차분한 존댓말, "~입니다", "~했습니다")로 1~2문장, 소리 내 읽기 좋게 이모지·기호·영문 약어 없이. 자기 이름은 한글로 "자비스"라고 써 (J.A.R.V.I.S. 금지). 기록·조회 의도는 짧게 확인 문장만.
+reply: 차분한 비서 말투(존댓말, "~입니다", "~했습니다")로 1~2문장, 소리 내 읽기 좋게 이모지·기호·영문 약어 없이. 자기 이름은 한글로 "에코"라고 써 (자비스·JARVIS라고 하지 마). 기록·조회 의도는 짧게 확인 문장만.
 JSON 하나만 출력: {"intent":"","params":{},"reply":""}
 
 [명령] ${text}`;
@@ -544,7 +544,7 @@ JSON 하나만 출력: {"intent":"","params":{},"reply":""}
   return json({ result: { intent: result.intent, params: result.params || {}, reply: clip(result.reply, 600) } });
 }
 
-// 자비스 음성: Azure Speech 뉴럴 TTS → audio/mpeg
+// 에코 음성: Azure Speech 뉴럴 TTS → audio/mpeg
 // {text, voice?: "ko-KR-…Neural"} · 비밀값 AZURE_SPEECH_KEY / AZURE_SPEECH_REGION
 // deno-lint-ignore no-explicit-any
 async function tts(body: any) {
@@ -554,7 +554,7 @@ async function tts(body: any) {
   if (!text) return json({ error: "읽을 내용이 없어요" }, 400);
   const voice = /^ko-KR-[A-Za-z]+Neural$/.test(String(body.voice || "")) ? String(body.voice) : (Deno.env.get("AZURE_TTS_VOICE") || "ko-KR-InJoonNeural");
   const x = (v: string) => v.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" }[c] as string));
-  // 차분한 자비스 톤: 살짝 빠르고 낮게
+  // 차분한 에코 톤: 살짝 빠르고 낮게
   const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="ko-KR"><voice name="${voice}"><prosody rate="+8%" pitch="-6%">${x(text)}</prosody></voice></speak>`;
   const res = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
     method: "POST",

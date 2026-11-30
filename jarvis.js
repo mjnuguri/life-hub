@@ -1,5 +1,5 @@
-// J.A.R.V.I.S. — Life Hub 음성·단축키 AI 어시스턴트
-// 호출: ⌘K / Ctrl+K / ⌥Space, 또는 ?jarvis=1 (미니 HUD + 음성 인식 자동 시작)
+// 에코(ECHO) — Life Hub 음성·단축키 AI 어시스턴트 (내부 이름·모드는 jarvis 그대로)
+// 호출: ⌘K / Ctrl+K / ⌥Space, 또는 ?echo=1 (예전 ?jarvis=1도 동작) (미니 HUD + 음성 인식 자동 시작)
 // 음성: 브라우저 내장 Web Speech API (SpeechRecognition + SpeechSynthesis), 의도 파싱: ai 함수 jarvis 모드(GLM-5.3-Flash)
 (() => {
 "use strict";
@@ -22,8 +22,8 @@ function mount(){
   if ($j("#jarvis")) return;
   const el = document.createElement("div");
   el.id = "jarvis"; el.className = "jv"; el.hidden = true;
-  el.innerHTML = `<div class="jv-panel" role="dialog" aria-modal="true" aria-label="J.A.R.V.I.S. 음성 비서">
-    <div class="jv-top"><div><div class="hud">J.A.R.V.I.S. // VOICE INTERFACE</div><b class="jv-status" id="jv-status">STANDBY</b></div>
+  el.innerHTML = `<div class="jv-panel" role="dialog" aria-modal="true" aria-label="에코 음성 비서">
+    <div class="jv-top"><div><div class="hud">ECHO // VOICE INTERFACE</div><b class="jv-status" id="jv-status">STANDBY</b></div>
       <div class="row" style="gap:6px"><button class="jv-ic" id="jv-mute" aria-label="음성 답변 켜기/끄기"></button><button class="jv-ic" data-jv="close" aria-label="닫기">✕</button></div></div>
     <button class="jv-core" id="jv-core" aria-label="눌러서 말하기">
       <canvas id="jv-wave" width="640" height="640" aria-hidden="true"></canvas>
@@ -33,7 +33,7 @@ function mount(){
     <div class="jv-say" aria-live="polite"><div class="jv-user" id="jv-user"></div><div class="jv-ai" id="jv-ai"></div><div class="jv-acts" id="jv-acts"></div></div>
     <form class="jv-input" id="jv-form" onsubmit="return false"><input id="jv-text" placeholder="말하거나 입력하세요 (Enter)" autocomplete="off"><button type="button" class="jv-ic" data-jv="mic" aria-label="음성 입력">🎙</button></form>
     <div class="jv-hints">${HINTS.map(h => `<button data-jvhint="${esc(h)}">${esc(h)}</button>`).join("")}</div>
-    <div class="jv-foot note"><label class="jv-vsel">🗣 <select id="jv-voice" aria-label="자비스 목소리"></select></label><span>⌘K · ⌥Space · Esc</span><button class="jv-link" data-jv="dash" id="jv-dash">대시보드로 ›</button></div>
+    <div class="jv-foot note"><label class="jv-vsel">🗣 <select id="jv-voice" aria-label="에코 목소리"></select></label><span>⌘K · ⌥Space · Esc</span><button class="jv-link" data-jv="dash" id="jv-dash">대시보드로 ›</button></div>
   </div>`;
   document.body.appendChild(el);
   paintMute(); paintVoices();
@@ -64,8 +64,8 @@ function closeJarvis(){
   J.open = false; const el = $j("#jarvis"); if (el) el.hidden = true;
   if (J.mini) { J.mini = false; document.body.classList.remove("jv-mini"); dropParam(); }
 }
-function dropParam(){ const u = new URL(location.href); if (u.searchParams.has("jarvis")) { u.searchParams.delete("jarvis"); history.replaceState(null, "", u.pathname + (u.search || "") + u.hash); } }
-function greeting(){ const h = new Date().getHours(); return `${h < 12 ? "좋은 아침입니다" : h < 18 ? "좋은 오후입니다" : "좋은 저녁입니다"}. 무엇을 도와드릴까요?`; }
+function dropParam(){ const u = new URL(location.href); if (u.searchParams.has("jarvis") || u.searchParams.has("echo")) { u.searchParams.delete("jarvis"); u.searchParams.delete("echo"); history.replaceState(null, "", u.pathname + (u.search || "") + u.hash); } }
+function greeting(){ const h = new Date().getHours(); return `${h < 12 ? "좋은 아침입니다" : h < 18 ? "좋은 오후입니다" : "좋은 저녁입니다"}. 에코입니다. 무엇을 도와드릴까요?`; }
 
 // ---------- 아크 리액터 + 오디오 웨이브 ----------
 let raf = 0;
@@ -129,7 +129,7 @@ const FEMALE = /yuna|유나|sora|소라|flo\b|sandy|shelley|grandma|google|femal
 let voice = null, koVoices = [];
 const isMale = v => !!v && !FEMALE.test(v.name);
 // 브라우저(특히 Safari)는 목소리 목록을 늦게·나눠서 주고 voiceschanged도 안 보내는 경우가 있어 여러 번 다시 읽어요.
-// 남성 한국어 목소리가 끝내 없으면, 기본 목소리를 낮은 톤으로 읽는 '자비스 톤'을 기본으로 써요.
+// 남성 한국어 목소리가 끝내 없으면, 기본 목소리를 낮은 톤으로 읽는 '낮은 톤'을 기본으로 써요.
 let deep = false;
 const AZ_VOICES = [["ko-KR-InJoonNeural", "InJoon · 차분한 남성"], ["ko-KR-HyunsuNeural", "Hyunsu · 부드러운 남성"], ["ko-KR-BongJinNeural", "BongJin · 중후한 남성"], ["ko-KR-GookMinNeural", "GookMin · 젊은 남성"]];
 let azVoice = null, azState = "unknown"; // unknown | ok | off(서버 키 미설정)
@@ -153,7 +153,7 @@ function paintVoices(){
   const azOff = azState === "off";
   sel.innerHTML = `<optgroup label="자연스러운 목소리 · Azure${azOff ? " (서버 키 미설정)" : ""}">${AZ_VOICES.map(([v, l]) => `<option value="az:${v}" ${azOff ? "disabled" : ""} ${azVoice === v && !azOff ? "selected" : ""}>${l}</option>`).join("")}</optgroup>`
     + (!koVoices.length ? `<optgroup label="브라우저 목소리 없음"></optgroup>` : (males.length ? `<optgroup label="남성">${males.map(v => opt(v.name, shortName(v), voice === v && !deep && !(azVoice && !azOff))).join("")}</optgroup>` : `<optgroup label="남성 목소리 없음 (이 브라우저)"></optgroup>`)
-    + `<optgroup label="낮은 톤 (자비스 톤)">${females.map(v => opt("deep:" + v.name, shortName(v) + " · 낮은 톤", voice === v && deep && !(azVoice && !azOff))).join("")}</optgroup>`
+    + `<optgroup label="낮은 톤">${females.map(v => opt("deep:" + v.name, shortName(v) + " · 낮은 톤", voice === v && deep && !(azVoice && !azOff))).join("")}</optgroup>`
     + `<optgroup label="기본 톤">${females.map(v => opt(v.name, shortName(v), voice === v && !deep && !(azVoice && !azOff))).join("")}</optgroup>`);
   sel.disabled = false;
   sel.title = `이 브라우저의 한국어 목소리 ${koVoices.length}개 · 남성 ${males.length}개`;
@@ -207,10 +207,10 @@ async function azureSpeak(text){
     a.play().catch(rej);
   });
 }
-// 소리 내 읽기 전 다듬기: 약어를 한 글자씩 읽지 않게 (J.A.R.V.I.S. → 자비스 등)
+// 소리 내 읽기 전 다듬기: 이름·약어를 한 글자씩 읽지 않게 (ECHO·E.C.H.O. → 에코, 예전 J.A.R.V.I.S.도 에코로)
 function speechText(t){
   return String(t || "")
-    .replace(/J\.?\s*A\.?\s*R\.?\s*V\.?\s*I\.?\s*S\.?/gi, "자비스")
+    .replace(/J\.?\s*A\.?\s*R\.?\s*V\.?\s*I\.?\s*S\.?|자비스/gi, "에코").replace(/\bE\.?\s*C\.?\s*H\.?\s*O\b\.?/gi, "에코")
     .replace(/Life\s*Hub/gi, "라이프 허브").replace(/Home\s*&\s*Living/gi, "홈 앤 리빙").replace(/Play\s*&\s*Hobby/gi, "플레이 앤 하비")
     .replace(/Career\s*&\s*Study/gi, "커리어 앤 스터디").replace(/Home\s*Bar/gi, "홈바").replace(/\bMoney\b/g, "머니")
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").replace(/\s{2,}/g, " ").trim();
@@ -384,12 +384,12 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "jv-text" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); const t = e.target.value.trim(); if (t) { e.target.value = ""; handle(t); } }
 }, true);
 
-// ?jarvis=1 → 로그인되면 미니 HUD를 띄우고 바로 듣기 시작
+// ?echo=1 (또는 ?jarvis=1) → 로그인되면 미니 HUD를 띄우고 바로 듣기 시작
 function fromUrl(){
-  if (!new URLSearchParams(location.search).has("jarvis")) return;
+  const q = new URLSearchParams(location.search); if (!q.has("echo") && !q.has("jarvis")) return;
   const go = () => { const C = H(); if (C && C.S.user && !J.open) openJarvis({ mini: true }); };
   window.addEventListener("hub:login", go); setTimeout(go, 400);
 }
-window.Jarvis = { open: openJarvis, close: closeJarvis };
+window.Echo = window.Jarvis = { open: openJarvis, close: closeJarvis };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fromUrl); else fromUrl();
 })();

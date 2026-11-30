@@ -13,9 +13,9 @@
 - **올인원 캘린더**: 월간/주간, 직접 일정(`hub_events`) + Money 근무 스케줄·고정비 출금일 + Career 면접·마감을 색상 태그로 통합, 필터 토글, 카톡·예약 문자 캡처 → AI 일정 등록
 - **인박스**: 빠른 메모(링크 자동 연결, 고정) + 할 일 체크리스트 (`hub_notes`)
 
-## 🎙 J.A.R.V.I.S. 음성 비서
+## 🎙 에코(ECHO) 음성 비서
 - 호출: 앱 어디서든 `⌘K`(Ctrl+K) 또는 `⌥Space` → 홀로그램 HUD + 바로 음성 인식. 통합 검색은 `/`
-- 외부 호출: `https://mjnuguri.github.io/life-hub/?jarvis=1` → 대시보드 대신 미니 HUD가 뜨고 음성 인식 자동 시작 (macOS 단축어 'URL 열기'에 연결)
+- 외부 호출: `https://mjnuguri.github.io/life-hub/?echo=1` (예전 `?jarvis=1`도 동작) → 대시보드 대신 미니 HUD가 뜨고 음성 인식 자동 시작 (macOS 단축어 'URL 열기'에 연결)
 - 음성 인식: 브라우저 내장 Web Speech API (`ko-KR`)
 - 음성 답변: **Azure Speech 뉴럴 목소리**(기본 `ko-KR-InJoonNeural`, `ai` 함수 `tts` 모드) → 키가 없거나 실패하면 브라우저 목소리로 대체. HUD 🗣 메뉴에서 선택, 🔇로 끄기, 텍스트 입력도 가능
   - 설정: Supabase Edge Function 비밀값 `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` (선택 `AZURE_TTS_VOICE`). 무료 F0 등급은 매달 50만 자, 넘으면 멈출 뿐 과금 없음. TTS는 AI 하루 사용량에 세지 않음
@@ -23,7 +23,7 @@
   - `money_today` 생활비 조회 / `money_add` → `transactions` INSERT / `routine_done`·`condition_log` → `hub_daily_logs` / `schedule_query` / `event_add` → `hub_events` / `fridge_recipe` / `bar_recommend` / `open_app`
   - 기록한 작업은 HUD의 '실행 취소'로 되돌릴 수 있어요
 
-## 다른 앱 연동 (자비스의 지출 기록 외에는 읽기 전용)
+## 다른 앱 연동 (에코의 지출 기록 외에는 읽기 전용)
 | 위젯 | 테이블·컬럼 |
 |---|---|
 | Money | `settings.data` (`cats[].group/budget`, `income`, `preset`, `fixed[] {id,name,cat,day,amount}`, `work.jobs/shifts`), `transactions` (`d,type,cat,amt,fixed_id,deleted`) — Money📖의 `livingBudget()`·`daysLeft()`·`upcomingFixed()`와 같은 계산 |
