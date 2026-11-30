@@ -222,5 +222,26 @@ if (ON) {
   document.addEventListener("click", keepAwake, { once: true }); // Safari는 처음 한 번 눌러야 허용하기도 해요
   window.addEventListener("hub:ready", () => { orb(); loadWx(); keepAwake(); });
 }
+// ---------- 밤 가림막 (대시보드 창: 23시~6시에 10분 동안 손대지 않으면 화면을 검게 덮어요) ----------
+// 스탠바이가 화면 꺼짐을 막는 동안, 같이 켜져 있는 다른 모니터(아이맥)를 어둡게 두려는 용도예요.
+if (!ON) {
+  const IDLE = 10 * 60e3, isLate = (d = new Date()) => d.getHours() >= 23 || d.getHours() < 6;
+  let last = Date.now(), cur = null;
+  const show = () => {
+    if (cur) return;
+    cur = document.createElement("div"); cur.id = "night-curtain";
+    cur.innerHTML = `<span>움직이면 다시 켜져요</span>`;
+    document.body.appendChild(cur); requestAnimationFrame(() => cur && cur.classList.add("on"));
+  };
+  const hide = e => {
+    last = Date.now();
+    if (!cur) return;
+    if (e && (e.type === "pointerdown" || e.type === "click" || e.type === "keydown")) { e.preventDefault(); e.stopPropagation(); } // 걷는 동작이 아래 버튼을 누르지 않게
+    const c = cur; cur = null; c.classList.remove("on"); setTimeout(() => c.remove(), 400);
+  };
+  ["mousemove", "pointerdown", "click", "keydown", "wheel", "touchstart"].forEach(t => window.addEventListener(t, hide, { capture: true, passive: t === "mousemove" || t === "wheel" || t === "touchstart" }));
+  setInterval(() => { if (!cur && isLate() && Date.now() - last > IDLE && document.visibilityState === "visible") show(); if (cur && !isLate()) hide(); }, 30e3);
+  window.NightCurtain = { show, hide }; // 시험용
+}
 window.Standby = { on: ON, html, after(){ shift(); if (night()) stars(); } };
 })();
