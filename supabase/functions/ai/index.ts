@@ -2,7 +2,7 @@
 // Z.ai(GLM) API 키를 서버에만 두고, 로그인한 사용자만 하루 사용량 안에서 호출하게 해요.
 // 필요한 비밀값(Edge Functions → Secrets): ZAI_API_KEY
 // 선택: ZAI_MODEL_CHAT(기본 glm-5.3-flash), ZAI_MODEL_REPORT(기본 glm-5.3), AI_DAILY_LIMIT(기본 100)
-// 선택: NAVER_CLIENT_ID, NAVER_CLIENT_SECRET — 에코 뉴스·검색(live 모드, 없으면 Google 뉴스 RSS)
+// 선택: TAVILY_API_KEY — 에코 웹 전체 검색 / NAVER_CLIENT_ID, NAVER_CLIENT_SECRET — 에코 뉴스·검색(live 모드, 없으면 Google 뉴스 RSS)
 // 선택: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION(예: koreacentral), AZURE_TTS_VOICE(기본 ko-KR-InJoonNeural) — 음성 비서 에코의 목소리(tts 모드)
 // 이 파일이 최신 원본이에요 (Money📖·Home Bar🍸·Career & Study·Home & Living·Play & Hobby·Life Hub 공용). 배포: life-hub 폴더에서
 //   npx supabase@2 functions deploy ai --project-ref qydxvhydponohecpkfks --use-api
@@ -541,7 +541,7 @@ intent는 다음 중 하나:
 - weather: 날씨·기온·비·눈·미세먼지·우산·옷차림 질문. params {"place":"말한 도시·지역 이름(예: 부산, 강남), 말 안 했으면 \"\"", "when":"now"|"today"|"tomorrow"|"YYYY-MM-DD"} (실제 날씨는 앱이 조회해서 답하니 reply는 비워도 됨)
 - news: 뉴스·최근 소식·이슈 (예: 오늘 주요 뉴스, 삼성전자 소식). params {"query":"검색어, 특정 주제 없으면 \"주요 뉴스\""}
 - sports: 경기 일정·다음 경기·경기 결과·스코어. params {"query":"한국어 검색어 (예: \"LG 트윈스 경기 결과\")", "want":"next"(일정·다음 경기)|"last"(결과·스코어), "team_en":"영문 공식 팀 이름 (예: Manchester United, Tottenham Hotspur, Los Angeles Lakers, Los Angeles Dodgers). 선수 이름이면 소속팀", "league":"ESPN 리그 코드: eng.1(프리미어리그) esp.1(라리가) ger.1(분데스리가) ita.1(세리에A) fra.1(리그1) uefa.champions(챔스) usa.1(MLS) kor.1(K리그1) nba mlb nfl nhl. KBO·V리그 등 목록에 없으면 \"\"", "name":"사용자가 부른 한국어 팀 이름"}
-- web_search: 최신 정보가 필요한 그 밖의 질문 (새로 생긴 가게, 최근 출시 제품, 행사·공연 일정, 인물 근황, 요즘 유행). params {"query":"검색어"}
+- web_search: 인터넷 검색이 필요한 그 밖의 질문 (가게·맛집·영업시간, 제품 정보·후기·가격, 행사·공연 일정, 인물 근황, 요즘 유행, "구글에 검색해 줘", 정확한 사실 확인). params {"query":"검색에 좋은 핵심 검색어"}
 - fx: 환율·환전 계산. params {"base":"통화 코드(USD, JPY, EUR…)", "quote":"KRW 등", "amount":숫자|null}
 - stock: 주가·시세. params {"symbol":"야후 파이낸스 티커 (코스피 6자리.KS 예: 삼성전자 005930.KS, 코스닥은 .KQ, 미국은 AAPL·TSLA·NVDA, 지수는 ^KS11 코스피·^KQ11 코스닥·^IXIC 나스닥·^GSPC S&P500)", "name":"회사·지수 이름"}
 - note_add: 메모·할 일 저장 ("~ 할 일에 추가", "~ 메모해 줘", "~ 잊지 않게 적어 둬", "장보기 목록에 ~"). params {"kind":"todo"(해야 할 일·사야 할 것)|"memo"(생각·정보·링크), "items":["저장할 내용, 여러 개면 나눠서. 명령어 부분(추가해 줘 등)은 빼고 내용만"]}
@@ -609,7 +609,7 @@ async function live(key: string, body: any) {
     catch (_) { /* 못 찾으면 뉴스 검색으로 */ }
   }
   const query = clip(body.query, 80).trim();
-  const { items, provider } = await searchItems(kind === "search" ? "search" : "news", query).catch(() => ({ items: [] as Item[], provider: "" }));
+  const { items, provider, answer } = await searchItems(kind === "search" ? "search" : "news", query).catch(() => ({ items: [] as Item[], provider: "", answer: "" }));
   if (!items.length) return json({ say: `${query ? `"${query}"에 대한 ` : ""}최신 정보를 찾지 못했습니다.`, sources: [], provider });
   const now = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
   const list = items.slice(0, 8).map((x, i) => `${i + 1}. [${x.date || "날짜 모름"}${x.source ? ` · ${x.source}` : ""}] ${x.title}${x.desc ? ` — ${x.desc.slice(0, 160)}` : ""}`).join("\n");
@@ -621,7 +621,7 @@ async function live(key: string, body: any) {
 JSON 하나만 출력: {"say":"", "used":[근거로 쓴 결과 번호들]}
 [질문] ${clip(body.question || query, 200)}
 [검색 결과 · ${provider}]
-${list}`;
+${list}${answer ? `\n[검색 엔진 요약 (참고)] ${answer}` : ""}`;
   const { result } = await askJson(key, FLASH(), prompt, 4000);
   const used = (Array.isArray(result?.used) ? result.used : [1, 2, 3]).map(Number).filter((n: number) => n >= 1 && n <= items.length).slice(0, 3);
   const say = clip(result?.say, 700) || items.slice(0, 3).map((x) => x.title).join(". ");

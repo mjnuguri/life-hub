@@ -25,7 +25,7 @@
   - 기록한 작업은 HUD의 '실행 취소'로 되돌릴 수 있어요
   - `weather`: Open-Meteo(무료·키 없음)로 현재/오늘/내일 날씨·비 시각·미세먼지. 위치는 말한 지역 → 저장된 내 위치(약 1km 단위) → 브라우저 위치 → 서울
   - `chat`: 메뉴 추천·상식·간단한 상담 등 일상 질문에 바로 답하고, 현재 날씨를 참고해 추천
-  - `news`·`sports`·`web_search`: `ai` 함수 `live` 모드가 최신 기사·검색 결과를 가져와 GLM-5.3-Flash로 2~3문장 요약, HUD에 출처 링크. 네이버 검색 API(비밀값 `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`, 무료 하루 2만 5천 회)가 있으면 우선, 없으면 Google 뉴스 RSS
+  - `news`·`sports`·`web_search`: `ai` 함수 `live` 모드가 최신 기사·검색 결과를 가져와 GLM-5.3-Flash로 2~3문장 요약, HUD에 출처 링크. 일반 검색(`web_search`)은 **Tavily**(비밀값 `TAVILY_API_KEY`, 무료 월 1,000회)가 있으면 웹 전체에서 찾고, 뉴스·경기는 Google 뉴스로 아껴 씀. 네이버 검색 API(비밀값 `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`, 무료 하루 2만 5천 회)가 있으면 우선, 없으면 Google 뉴스 RSS
   - `sports`: 축구 주요 리그·챔스·NBA·MLB·NFL·NHL 일정과 결과는 ESPN 공개 데이터(무료·키 없음)로 정확히, 그 밖(KBO 등)은 뉴스 검색으로
   - `note_add`·`todo_query`: "우유 사기 할 일에 추가해 줘", "할 일 뭐 남았어?" → `hub_notes`
   - `briefing`: "좋은 아침" → 날씨·오늘 일정·오늘 쓸 수 있는 돈·임박 식재료·남은 루틴·할 일. 그날 처음 에코를 부르면 자동(HUD의 '아침 브리핑' 체크로 끄기)

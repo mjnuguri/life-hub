@@ -28,7 +28,24 @@ async function googleNews(query: string): Promise<Item[]> {
     return { title: source && title.endsWith(` - ${source}`) ? title.slice(0, -(source.length + 3)) : title, desc: "", date: kdate(g("pubDate")), source, link: g("link") };
   });
 }
-export async function searchItems(kind: string, query: string): Promise<{ items: Item[]; provider: string }> {
+// 웹 전체 검색: Tavily (비밀값 TAVILY_API_KEY, 무료 월 1,000회) — 블로그·가게·제품·위키 등 뉴스에 없는 정보
+async function tavily(query: string, key: string): Promise<{ items: Item[]; answer: string }> {
+  const r = await timed("https://api.tavily.com/search", {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ query, search_depth: "basic", max_results: 6, include_answer: true, topic: "general" }),
+  }, 9000);
+  if (!r.ok) throw new Error(`tavily ${r.status}`);
+  const j = await r.json();
+  const items = (j.results || []).map((x: Record<string, string>) => {
+    let host = ""; try { host = new URL(x.url).hostname.replace(/^www\./, ""); } catch (_) { /* */ }
+    return { title: unhtml(x.title || ""), desc: unhtml(x.content || "").slice(0, 300), date: x.published_date ? kdate(x.published_date) : "", source: host, link: x.url || "" };
+  });
+  return { items, answer: String(j.answer || "").slice(0, 600) };
+}
+export async function searchItems(kind: string, query: string): Promise<{ items: Item[]; provider: string; answer?: string }> {
+  const tk = Deno.env.get("TAVILY_API_KEY");
+  // 일반 검색은 Tavily 우선 (뉴스·경기는 아래 뉴스 소스로 아껴 씀)
+  if (tk && kind === "search") { try { const t = await tavily(query, tk); if (t.items.length) return { ...t, provider: "웹 검색" }; } catch (_) { /* 아래로 */ } }
   const id = Deno.env.get("NAVER_CLIENT_ID"), secret = Deno.env.get("NAVER_CLIENT_SECRET");
   if (id && secret) {
     try {
@@ -42,7 +59,10 @@ export async function searchItems(kind: string, query: string): Promise<{ items:
       }
     } catch (_) { /* 아래 Google 뉴스로 */ }
   }
-  return { items: await googleNews(kind === "news" && /^(주요|오늘|최신)?\s*뉴스$/.test(query) ? "" : query), provider: "Google 뉴스" };
+  const news = await googleNews(kind === "news" && /^(주요|오늘|최신)?\s*뉴스$/.test(query) ? "" : query).catch(() => [] as Item[]);
+  // 뉴스에서 못 찾은 경기·뉴스 질문은 웹 검색으로 한 번 더
+  if (!news.length && tk && query) { try { const t = await tavily(query, tk); if (t.items.length) return { ...t, provider: "웹 검색" }; } catch (_) { /* */ } }
+  return { items: news, provider: "Google 뉴스" };
 }
 
 const CUR: Record<string, string> = { USD: "달러", JPY: "엔", EUR: "유로", CNY: "위안", GBP: "파운드", KRW: "원", VND: "동", THB: "바트", TWD: "대만 달러", HKD: "홍콩 달러", AUD: "호주 달러", CAD: "캐나다 달러", CHF: "스위스 프랑", SGD: "싱가포르 달러", PHP: "페소" };
