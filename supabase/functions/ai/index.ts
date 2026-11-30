@@ -2,10 +2,12 @@
 // Z.ai(GLM) API 키를 서버에만 두고, 로그인한 사용자만 하루 사용량 안에서 호출하게 해요.
 // 필요한 비밀값(Edge Functions → Secrets): ZAI_API_KEY
 // 선택: ZAI_MODEL_CHAT(기본 glm-5.3-flash), ZAI_MODEL_REPORT(기본 glm-5.3), AI_DAILY_LIMIT(기본 100)
+// 선택: NAVER_CLIENT_ID, NAVER_CLIENT_SECRET — 에코 뉴스·검색(live 모드, 없으면 Google 뉴스 RSS)
 // 선택: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION(예: koreacentral), AZURE_TTS_VOICE(기본 ko-KR-InJoonNeural) — 음성 비서 에코의 목소리(tts 모드)
 // 이 파일이 최신 원본이에요 (Money📖·Home Bar🍸·Career & Study·Home & Living·Play & Hobby·Life Hub 공용). 배포: life-hub 폴더에서
 //   npx supabase@2 functions deploy ai --project-ref qydxvhydponohecpkfks --use-api
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { fx as liveFx, stock as liveStock, searchItems, type Item } from "./live.ts";
 
 const ZAI_URL = "https://api.z.ai/api/paas/v4/chat/completions";
 const FALLBACK_MODEL = "glm-5.3";
@@ -87,9 +89,9 @@ Deno.serve(async (req) => {
   // 음성 합성은 AI 사용량(ai_usage)에 세지 않아요 (Azure 무료 F0 등급은 한도를 넘으면 멈출 뿐 과금되지 않음)
   // deno-lint-ignore no-explicit-any
   if (body.mode === "tts") return tts(body as any);
-  const MODES = ["report", "classify", "vision", "label", "bar", "quiz", "job_analyze", "mock_interview", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis"];
+  const MODES = ["report", "classify", "vision", "label", "bar", "quiz", "job_analyze", "mock_interview", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis", "live"];
   const mode = MODES.includes(String(body.mode)) ? String(body.mode) : "chat";
-  const ONE_SHOT = ["classify", "vision", "label", "quiz", "job_analyze", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis"];
+  const ONE_SHOT = ["classify", "vision", "label", "quiz", "job_analyze", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis", "live"];
   const messages = (Array.isArray(body.messages) ? body.messages : [])
     .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
     .slice(-20)
@@ -119,6 +121,7 @@ Deno.serve(async (req) => {
   if (mode === "hub_event_scan") return hubEventScan(key, body);
   if (mode === "hub_insight") return hubInsight(key, body);
   if (mode === "jarvis") return jarvis(key, body);
+  if (mode === "live") return live(key, body);
 
   // 모의면접: tier "fast"면 Flash, 아니면(기본 "deep") GLM-5.3
   const deep = mode === "report" || (mode === "mock_interview" && body.tier !== "fast");
@@ -509,7 +512,7 @@ JSON 하나만 출력: {"headline":"","best_temp":null,"best_humidity":null,"bes
 
 // 음성 비서 에코(ECHO) 의도 파싱 (모드 이름은 jarvis): {text, context:{now, routines[], cats[], cards[], ingredients[], cocktails[], apps[]}} → {intent, params, reply}
 // 실행(DB 조회·기록)은 앱이 하고, 여기서는 자연어 → 의도·파라미터 JSON만 만들어요 (GLM-5.3-Flash)
-const JARVIS_INTENTS = ["money_today", "money_add", "routine_done", "condition_log", "schedule_query", "event_add", "fridge_recipe", "bar_recommend", "open_app", "weather", "chat"];
+const JARVIS_INTENTS = ["money_today", "money_add", "routine_done", "condition_log", "schedule_query", "event_add", "fridge_recipe", "bar_recommend", "open_app", "weather", "news", "sports", "web_search", "fx", "stock", "chat"];
 // deno-lint-ignore no-explicit-any
 async function jarvis(key: string, body: any) {
   const text = clip(body.text, 500).trim();
@@ -535,7 +538,12 @@ intent는 다음 중 하나:
 - bar_recommend: 칵테일·하이볼 추천. reply에 위 '만들 수 있는 칵테일' 중에서만 1개 골라 이름·재료·한 줄 이유 (없으면 없다고)
 - open_app: 앱 열기. params {"app":"money"|"bar"|"career"|"living"|"hobby"|"calendar"|"notes"|"dashboard"} (가계부=money, 홈바=bar, 커리어·공부·면접=career, 냉장고·살림=living, 노래방·게임·와일드리프트=hobby)
 - weather: 날씨·기온·비·눈·미세먼지·우산·옷차림 질문. params {"place":"말한 도시·지역 이름(예: 부산, 강남), 말 안 했으면 \"\"", "when":"now"|"today"|"tomorrow"|"YYYY-MM-DD"} (실제 날씨는 앱이 조회해서 답하니 reply는 비워도 됨)
-- chat: 그 밖의 모든 질문·잡담·추천 (오늘 뭐 먹을지, 점심 메뉴, 데이트 장소, 영화, 상식, 간단한 계산·번역, 기분 상담 등). 일반 지식으로 친절하게 바로 답해. "확인할 수 없다", "모른다"로 피하지 말고 구체적으로 추천해 (메뉴 추천이면 2~3개 + 한 줄 이유). [현재 날씨]가 있으면 날씨에 맞춰 추천해 (비 오면 국물, 더우면 시원한 것). 뉴스·주가·스포츠 결과처럼 실시간 정보만 모른다고 짧게 말해.
+- news: 뉴스·최근 소식·이슈 (예: 오늘 주요 뉴스, 삼성전자 소식). params {"query":"검색어, 특정 주제 없으면 \"주요 뉴스\""}
+- sports: 경기 결과·스코어·순위·경기 일정. params {"query":"팀·리그 이름 + 경기 결과 (예: \"LG 트윈스 경기 결과\", \"손흥민 경기\")"}
+- web_search: 최신 정보가 필요한 그 밖의 질문 (새로 생긴 가게, 최근 출시 제품, 행사·공연 일정, 인물 근황, 요즘 유행). params {"query":"검색어"}
+- fx: 환율·환전 계산. params {"base":"통화 코드(USD, JPY, EUR…)", "quote":"KRW 등", "amount":숫자|null}
+- stock: 주가·시세. params {"symbol":"야후 파이낸스 티커 (코스피 6자리.KS 예: 삼성전자 005930.KS, 코스닥은 .KQ, 미국은 AAPL·TSLA·NVDA, 지수는 ^KS11 코스피·^KQ11 코스닥·^IXIC 나스닥·^GSPC S&P500)", "name":"회사·지수 이름"}
+- chat: 그 밖의 모든 질문·잡담·추천 (오늘 뭐 먹을지, 점심 메뉴, 데이트 장소, 영화, 상식, 간단한 계산·번역, 기분 상담 등). 일반 지식으로 친절하게 바로 답해. "확인할 수 없다", "모른다"로 피하지 말고 구체적으로 추천해 (메뉴 추천이면 2~3개 + 한 줄 이유). [현재 날씨]가 있으면 날씨에 맞춰 추천해 (비 오면 국물, 더우면 시원한 것). 실시간 정보가 필요하면 chat 대신 news·sports·web_search·fx·stock을 골라.
 상대 날짜("내일", "다음 주 금요일", "오후 3시")는 [지금] 기준으로 절대값으로 바꿔.
 reply: 차분하고 다정한 비서 말투(존댓말, "~입니다", "~해요"도 자연스럽게)로 1~3문장, 소리 내 읽기 좋게 이모지·기호·영문 약어 없이. 자기 이름은 한글로 "에코"라고 써 (자비스·JARVIS라고 하지 마). 기록·조회 의도는 짧게 확인 문장만.
 JSON 하나만 출력: {"intent":"","params":{},"reply":""}
@@ -568,4 +576,37 @@ async function tts(body: any) {
     return json({ error: msg, status: res.status, detail: (await res.text()).slice(0, 200) }, 502);
   }
   return new Response(res.body, { headers: { ...cors, "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-Voice": voice, "Access-Control-Expose-Headers": "X-Voice" } });
+}
+
+// 에코 실시간 정보: {kind:"news"|"sports"|"search"|"fx"|"stock", question, query, base, quote, amount, symbol, name}
+// → {say, sources:[{title, link}], provider}. 뉴스·검색은 검색 결과를 GLM-5.3-Flash가 2~3문장으로 요약
+// deno-lint-ignore no-explicit-any
+async function live(key: string, body: any) {
+  const kind = String(body.kind || "news");
+  try {
+    if (kind === "fx") return json(await liveFx(body.base, body.quote, body.amount));
+    if (kind === "stock") return json(await liveStock(body.symbol, clip(body.name, 30)));
+  } catch (e) {
+    if (kind === "fx") return json({ error: "환율을 가져오지 못했어요", detail: String(e) }, 502);
+    // 주가를 못 가져오면 뉴스 검색으로 대신
+    body.query = `${clip(body.name || body.symbol, 30)} 주가`;
+  }
+  const query = clip(body.query, 80).trim();
+  const { items, provider } = await searchItems(kind === "search" ? "search" : "news", query).catch(() => ({ items: [] as Item[], provider: "" }));
+  if (!items.length) return json({ say: `${query ? `"${query}"에 대한 ` : ""}최신 정보를 찾지 못했습니다.`, sources: [], provider });
+  const now = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
+  const list = items.slice(0, 8).map((x, i) => `${i + 1}. [${x.date || "날짜 모름"}${x.source ? ` · ${x.source}` : ""}] ${x.title}${x.desc ? ` — ${x.desc.slice(0, 160)}` : ""}`).join("\n");
+  const prompt = `너는 음성 비서 "에코"야. 아래 [검색 결과]만 근거로 사용자의 [질문]에 답해. 지금은 ${now} (한국 시간).
+- 소리 내 읽기 좋게 2~3문장, 차분한 존댓말. 이모지·기호·링크 없이.
+- 결과에 있는 사실만 말하고 지어내지 마. 경기 결과는 스코어와 날짜(예: 어제, 11월 29일)를 꼭 말해. 결과가 질문과 안 맞거나 오래됐으면 그렇다고 말해.
+- 주요 뉴스 요청이면 서로 다른 소식 3개를 한 문장씩.
+- 마지막에 출처를 길게 말하지 마.
+JSON 하나만 출력: {"say":"", "used":[근거로 쓴 결과 번호들]}
+[질문] ${clip(body.question || query, 200)}
+[검색 결과 · ${provider}]
+${list}`;
+  const { result } = await askJson(key, FLASH(), prompt, 4000);
+  const used = (Array.isArray(result?.used) ? result.used : [1, 2, 3]).map(Number).filter((n: number) => n >= 1 && n <= items.length).slice(0, 3);
+  const say = clip(result?.say, 700) || items.slice(0, 3).map((x) => x.title).join(". ");
+  return json({ say, provider, sources: (used.length ? used : [1, 2, 3]).map((n: number) => items[n - 1]).filter(Boolean).map((x: Item) => ({ title: x.title, link: x.link, source: x.source })) });
 }

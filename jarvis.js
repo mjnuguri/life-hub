@@ -325,7 +325,7 @@ function context(){
 }
 async function handle(text){
   const C = H();
-  stopListen(); $j("#jv-user").textContent = text; $j("#jv-acts").innerHTML = ""; J.undo = null;
+  stopListen(); J.lastText = text; $j("#jv-user").textContent = text; $j("#jv-acts").innerHTML = ""; J.undo = null;
   if (!C || !C.S.user) { setState("error"); typeOut($j("#jv-ai"), "먼저 로그인해 주세요."); return; }
   setState("thinking"); typeOut($j("#jv-ai"), "분석 중입니다…", 30);
   let r;
@@ -432,6 +432,14 @@ async function run(intent, p, reply){
     }
     case "weather":
       try { return await weatherSay(p); } catch (e) { return { say: "날씨 정보를 가져오지 못했습니다. 잠시 후 다시 물어봐 주세요." }; }
+    case "news": case "sports": case "web_search": case "fx": case "stock": {
+      const kind = intent === "web_search" ? "search" : intent;
+      try {
+        const j = await C.ai({ mode: "live", kind, question: J.lastText || "", query: p.query || "", base: p.base, quote: p.quote, amount: p.amount, symbol: p.symbol, name: p.name });
+        const acts = (j.sources || []).filter(x => /^https?:\/\//.test(x.link || "")).slice(0, 3).map(x => `<a class="btn sm ghost" href="${esc(x.link)}" target="_blank" rel="noopener">🔗 ${esc((x.source || x.title || "출처").slice(0, 18))}</a>`).join("");
+        return { say: j.say || "정보를 찾지 못했습니다.", acts };
+      } catch (e) { return { say: "실시간 정보를 가져오지 못했습니다. 잠시 후 다시 물어봐 주세요." }; }
+    }
     default: return { say: reply || "죄송합니다, 다시 말씀해 주세요." };
   }
 }
