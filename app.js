@@ -341,13 +341,16 @@ function marketWidget(){
     ${w.length ? `<div class="mk-sep"></div>${w.map(s => mkRow(s, (MK.q[s] && !MK.q[s].error ? MK.q[s].name : s).slice(0, 14))).join("")}` : ""}
     <div class="row spread" style="margin-top:2px"><span class="note" style="font-size:11px">15~20분 지연 · 정보용</span><button class="mk-edit" data-act="mkEdit" title="관심 종목 편집">＋ 관심 종목</button></div></div>`;
 }
+// 돈 금액: 평소엔 ••• 로 가리고, 마우스를 올리면 보여요 (손님 모드에선 계속 가림)
+const amt = (n, short) => { const t = short ? man(n) + "원" : won(n); return `<span class="amt"><span class="real">${t}</span><span class="mask" aria-hidden="true">${t.replace(/[0-9]/g, "•").replace(/만/g, "•")}</span></span>`; };
 function moneyWidget(){
   const m = moneySummary();
   return `<a class="glass wd glow private money" href="../moneybook/" style="--g:#3D6BFF"><div class="wh"><b>📖 Money</b><span class="hud">BUDGET</span></div>
-    <div class="priv" title="마우스를 올리면 보여요">${m ? `<div class="row spread" style="align-items:flex-end"><div><span class="note">오늘 쓸 수 있는 생활비</span><div class="metric">${won(m.perDay)}</div></div><span class="note num" style="text-align:right">남은 ${man(m.left)}원<br>${m.daysLeft}일 남음</span></div>
-      <div class="mini"><span>7일 내 고정비 ${m.soon.length}건</span><span>${won(m.soonSum)}</span></div>
-      ${m.mature.slice(0, 1).map(a => `<div class="mini"><span>🌱 ${esc(a.name)} 만기 <span class="pill a">${a.in === 0 ? "오늘" : dday(a.in)}</span></span><span>${won(a.bal || 0)}</span></div>`).join("")}
-      ${m.soon.slice(0, 2).map(f => `<div class="mini"><span>${esc(f.name)} <span class="pill a">${f.in === 0 ? "오늘" : dday(f.in)}</span></span><span>${won(f.amount)}</span></div>`).join("")}`
+    <div class="priv" title="마우스를 올리면 금액이 보여요">${m ? `<div class="row spread" style="align-items:flex-end"><div><span class="note">오늘 쓸 수 있는 생활비</span><div class="metric">${amt(m.perDay)}</div></div><span class="note num" style="text-align:right">남은 ${amt(m.left, true)}<br>${m.daysLeft}일 남음</span></div>
+      <div><div class="mini" style="margin-bottom:6px"><span>이번 달 생활비 사용</span><span class="num">${m.budget ? Math.round(Math.min(1, m.used / m.budget) * 100) : 0}%</span></div><div class="prog"><i style="width:${m.budget ? Math.min(100, m.used / m.budget * 100) : 0}%"></i></div></div>
+      <div class="mini"><span>7일 내 고정비 ${m.soon.length}건</span><span>${amt(m.soonSum)}</span></div>
+      ${m.mature.slice(0, 1).map(a => `<div class="mini"><span>🌱 ${esc(a.name)} 만기 <span class="pill a">${a.in === 0 ? "오늘" : dday(a.in)}</span></span><span>${amt(a.bal || 0)}</span></div>`).join("")}
+      ${m.soon.slice(0, 2).map(f => `<div class="mini"><span>${esc(f.name)} <span class="pill a">${f.in === 0 ? "오늘" : dday(f.in)}</span></span><span>${amt(f.amount)}</span></div>`).join("")}`
     : `<span class="note">${wErr("settings") || "Money📖에서 월급·예산을 설정하면 여기 요약이 떠요."}</span>`}</div><span class="guest-l">🔒 손님 모드</span></a>`;
 }
 function careerWidget(){

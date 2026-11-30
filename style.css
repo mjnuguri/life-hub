@@ -441,8 +441,13 @@ body.sb-night .ns .sb-time{font-size:clamp(110px,19vw,280px);line-height:1;font-
 .wpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-height:0}
 @media (max-width:640px){.wpair{grid-template-columns:1fr}}
 /* 돈 금액은 기본으로 흐리게, 마우스를 올리면 보여요 */
-.money .priv{filter:blur(7px);opacity:.75;transition:filter .35s ease,opacity .35s ease}
-.money:hover .priv,.money:focus-visible .priv{filter:none;opacity:1}
+.amt{display:inline-grid}
+.amt>span{grid-area:1/1;transition:opacity .25s ease}
+.amt .real{opacity:0}
+.amt .mask{opacity:1;letter-spacing:.06em;color:var(--muted)}
+.money:hover .amt .real,.money:focus-visible .amt .real{opacity:1}
+.money:hover .amt .mask,.money:focus-visible .amt .mask{opacity:0}
+body.guest .money .amt .real{opacity:0!important}
 /* 손님 모드: 돈·커리어 내용을 완전히 가려요 */
 .guest-l{display:none}
 body.guest .wd.private{position:relative}
