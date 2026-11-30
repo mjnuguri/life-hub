@@ -207,8 +207,17 @@ async function azureSpeak(text){
     a.play().catch(rej);
   });
 }
+// 소리 내 읽기 전 다듬기: 약어를 한 글자씩 읽지 않게 (J.A.R.V.I.S. → 자비스 등)
+function speechText(t){
+  return String(t || "")
+    .replace(/J\.?\s*A\.?\s*R\.?\s*V\.?\s*I\.?\s*S\.?/gi, "자비스")
+    .replace(/Life\s*Hub/gi, "라이프 허브").replace(/Home\s*&\s*Living/gi, "홈 앤 리빙").replace(/Play\s*&\s*Hobby/gi, "플레이 앤 하비")
+    .replace(/Career\s*&\s*Study/gi, "커리어 앤 스터디").replace(/Home\s*Bar/gi, "홈바").replace(/\bMoney\b/g, "머니")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").replace(/\s{2,}/g, " ").trim();
+}
 let azWarned = false;
 function speak(text){
+  text = speechText(text);
   return new Promise(async res => {
     if (J.muted || !text) { setState("idle"); res(); return; }
     if (TTS) TTS.cancel();
