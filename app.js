@@ -170,7 +170,10 @@ function moneySummary(){
     const thisMonth = dd.getFullYear() === y && dd.getMonth() + 1 === m;
     for (const f of st.fixed || []) if (Math.min(f.day, lm) === dd.getDate() && !(thisMonth && paid.has(f.id))) soon.push({ ...f, date: d, in: i });
   }
-  return { budget, used, left, perDay, daysLeft, soon, soonSum: soon.reduce((a, f) => a + (f.amount || 0), 0) };
+  // Money📖 자산: 30일 안 만기
+  const assets = st.assets || [], total = assets.reduce((a, x) => a + (x.bal || 0), 0);
+  const mature = assets.filter(a => a.maturity && a.maturity >= today() && a.maturity <= addDays(today(), 30)).map(a => ({ ...a, in: diffDays(a.maturity, today()) })).sort((a, b) => a.in - b.in);
+  return { budget, used, left, perDay, daysLeft, soon, soonSum: soon.reduce((a, f) => a + (f.amount || 0), 0), assetTotal: total, mature };
 }
 function careerSummary(){
   const Q = S.ext.quizzes, W = S.ext.wrong, J = S.ext.jobs;
@@ -294,6 +297,7 @@ function moneyWidget(){
   return `<a class="glass wd glow" href="../moneybook/" style="--g:#3D6BFF"><div class="wh"><b>📖 Money</b><span class="hud">BUDGET</span></div>
     ${m ? `<div class="row spread" style="align-items:flex-end"><div><span class="note">오늘 쓸 수 있는 생활비</span><div class="metric">${won(m.perDay)}</div></div><span class="note num" style="text-align:right">남은 ${man(m.left)}원<br>${m.daysLeft}일 남음</span></div>
       <div class="mini"><span>7일 내 고정비 ${m.soon.length}건</span><span>${won(m.soonSum)}</span></div>
+      ${m.mature.slice(0, 1).map(a => `<div class="mini"><span>🌱 ${esc(a.name)} 만기 <span class="pill a">${a.in === 0 ? "오늘" : dday(a.in)}</span></span><span>${won(a.bal || 0)}</span></div>`).join("")}
       ${m.soon.slice(0, 2).map(f => `<div class="mini"><span>${esc(f.name)} <span class="pill a">${f.in === 0 ? "오늘" : dday(f.in)}</span></span><span>${won(f.amount)}</span></div>`).join("")}`
     : `<span class="note">${wErr("settings") || "Money📖에서 월급·예산을 설정하면 여기 요약이 떠요."}</span>`}</a>`;
 }
@@ -350,6 +354,7 @@ function itemsIn(from, to, F = S.filt){
     const jobs = Object.fromEntries((st.work.jobs || []).map(j => [j.id, j]));
     months.forEach(ym => (st.work.shifts[ym] || []).forEach(s => s.date >= from && s.date <= to && out.push({ day: s.date, time: s.start || "", end: s.end || "", title: `${(jobs[s.job] || {}).name || "근무"} 근무`, sub: "Money 근무 스케줄", tag: "t-work" })));
   }
+  if (F.fixed) (st.assets || []).forEach(a => { if (a.maturity && a.maturity >= from && a.maturity <= to) out.push({ day: a.maturity, time: "", title: `🌱 ${a.name} 만기`, sub: `Money 자산 · 잔액 ${won(a.bal || 0)}`, tag: "t-fixed" }); });
   if (F.fixed) months.forEach(ym => { const [y, m] = ym.split("-").map(Number), lm = lastDay(y, m); (st.fixed || []).forEach(f => { const d = `${ym}-${pad(Math.min(f.day, lm))}`; if (d >= from && d <= to) out.push({ day: d, time: "", title: `💸 ${f.name}`, sub: `고정비 출금 ${won(f.amount)}`, tag: "t-fixed" }); }); });
   if (F.career) (S.ext.jobs || []).forEach(j => { if (!j.deadline || j.deadline < from || j.deadline > to || ["합격", "불합격"].includes(j.status)) return; const iv = INTERVIEW.includes(j.status); out.push({ day: j.deadline, time: "", title: iv ? `🎤 ${j.company} ${j.status}` : `📌 ${j.company} 마감`, sub: `${j.position || ""} · Career`, tag: iv ? "t-interview" : "t-career" }); });
   return out.sort((a, b) => a.day.localeCompare(b.day) || (a.time || "99").localeCompare(b.time || "99"));
