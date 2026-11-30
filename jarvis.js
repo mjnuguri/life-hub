@@ -102,6 +102,7 @@ function startLoop(){
 // ---------- 음성 인식(STT) ----------
 function listen(){
   if (!J.open) return;
+  sess("auto");
   if (TTS) TTS.cancel(); stopAudio();
   if (!SR) { setState("idle", "TEXT MODE"); typeOut($j("#jv-ai"), "이 브라우저는 음성 인식을 지원하지 않습니다. 아래에 입력해 주세요."); $j("#jv-text").focus(); return; }
   stopListen();
@@ -170,7 +171,7 @@ function refreshVoices(){
 if (TTS) { pickVoice(); if ("onvoiceschanged" in TTS) TTS.onvoiceschanged = pickVoice; else TTS.addEventListener?.("voiceschanged", pickVoice); }
 function browserSpeak(text, res){
   if (!TTS) { setState("idle"); res(); return; }
-  TTS.cancel();
+  TTS.cancel(); sess("playback");
   const u = new SpeechSynthesisUtterance(text.replace(/[•·]/g, ", "));
   u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = deep ? 1.03 : 1.08; u.pitch = deep ? .5 : isMale(voice) ? .92 : .78; u.volume = 1;
   u.onstart = () => setState("speaking");
@@ -192,6 +193,8 @@ function audioEl(){
   try { const AC = window.AudioContext || window.webkitAudioContext; audioCtx = new AC(); const src = audioCtx.createMediaElementSource(a), an = audioCtx.createAnalyser(); an.fftSize = 256; src.connect(an); an.connect(audioCtx.destination); J.analyser = an; J.abuf = new Uint8Array(an.fftSize); } catch (e) {}
   return a;
 }
+// iPadOS·iOS 16.4+: 소리 세션을 '재생'으로 바꿔야 무음 모드(제어 센터 종 모양)에서도 들려요. 듣기 전엔 다시 '자동'으로.
+function sess(t){ try { if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch (e) {} }
 function silentWav(){ // 0.05초짜리 무음 WAV
   const n = 400, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
@@ -229,13 +232,13 @@ async function azureSpeak(text){
     if (azCache.size > 40) { const [fk, fu] = azCache.entries().next().value; URL.revokeObjectURL(fu); azCache.delete(fk); }
   }
   azState = "ok";
-  const a = audioEl(); stopAudio(); a.src = url;
+  const a = audioEl(); stopAudio(); sess("playback"); a.src = url;
   if (audioCtx && audioCtx.state === "suspended") { try { await audioCtx.resume(); } catch (e) {} }
   return new Promise((res, rej) => {
     a.onplaying = () => setState("speaking");
     a.onended = () => { if (J.state === "speaking") setState("idle"); res(); };
     a.onerror = () => rej(new Error("재생 실패"));
-    a.play().catch(e => { if (e && e.name === "NotAllowedError") { tapToHear(url); res(); } else rej(e); });
+    a.play().catch(e => { if (e && e.name === "NotAllowedError") { tapToHear(url); res(); } else rej(new Error(`재생 실패 (${e && e.name || "?"})`)); });
   });
 }
 // 소리 내 읽기 전 다듬기: 이름·약어를 한 글자씩 읽지 않게 (ECHO·E.C.H.O. → 에코, 예전 J.A.R.V.I.S.도 에코로)
@@ -587,7 +590,7 @@ document.addEventListener("click", async e => {
     case "close": closeJarvis(); break;
     case "dash": closeJarvis(); break;
     case "mic": listen(); break;
-    case "hear": { const a = audioEl(); b.remove(); if (J.pendingAudio) { a.src = J.pendingAudio; a.onplaying = () => setState("speaking"); a.onended = () => { if (J.state === "speaking") setState("idle"); }; a.play().catch(() => {}); } break; }
+    case "hear": { const a = audioEl(); b.remove(); sess("playback"); if (J.pendingAudio) { a.src = J.pendingAudio; a.onplaying = () => setState("speaking"); a.onended = () => { if (J.state === "speaking") setState("idle"); }; a.play().catch(() => {}); } break; }
     case "bedsave": saveBedtime(); break;
     case "geo": store.set("geo", null); wxCache = null; { const g = await myCoords(); b.remove(); if (g === SEOUL) typeOut($j("#jv-ai"), "위치 권한이 없어 서울 기준으로 알려드립니다. 브라우저 설정에서 위치를 허용해 주세요."); else handle("오늘 날씨 알려줘"); } break;
     case "undo": if (J.undo) { const u = J.undo; J.undo = null; await u(); b.remove(); typeOut($j("#jv-ai"), "방금 실행한 작업을 취소했습니다."); speak("취소했습니다."); } break;
@@ -638,7 +641,7 @@ function wakePill(){
 function canWake(){ const C = H(); return W.on && SR && C && C.S.user && !J.open && document.visibilityState === "visible"; }
 function startWake(){
   if (!canWake() || W.rec) { wakePill(); return; }
-  const rec = new SR(); W.rec = rec; W.heard = false;
+  sess("auto"); const rec = new SR(); W.rec = rec; W.heard = false;
   rec.lang = "ko-KR"; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
   rec.onstart = () => { W.alive = true; W.err = ""; W.backoff = 400; wakePill(); };
   rec.onresult = e => {
