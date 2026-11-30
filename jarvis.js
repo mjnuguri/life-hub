@@ -1,0 +1,297 @@
+// J.A.R.V.I.S. — Life Hub 음성·단축키 AI 어시스턴트
+// 호출: ⌘K / Ctrl+K / ⌥Space, 또는 ?jarvis=1 (미니 HUD + 음성 인식 자동 시작)
+// 음성: 브라우저 내장 Web Speech API (SpeechRecognition + SpeechSynthesis), 의도 파싱: ai 함수 jarvis 모드(GLM-5.3-Flash)
+(() => {
+"use strict";
+const H = () => window.HubCore;
+const $j = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const TTS = window.speechSynthesis;
+const store = { get(k, d){ try { const v = localStorage.getItem("hub:jv:" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v){ try { localStorage.setItem("hub:jv:" + k, JSON.stringify(v)); } catch (e) {} } };
+
+const J = { open: false, mini: false, state: "idle", muted: store.get("muted", false), rec: null, finalText: "", level: 0, typing: null, undo: null, autoListen: false };
+const APP_URL = { money: "../moneybook/", bar: "../homebar/", career: "../career-study/", living: "../home-living/", hobby: "../play-hobby/" };
+const APP_NAME = { money: "가계부", bar: "홈바", career: "커리어 앱", living: "홈 앤 리빙", hobby: "플레이 앤 하비", calendar: "캘린더", notes: "인박스", dashboard: "대시보드" };
+const MONEY_DEFAULT_CATS = [["food", "식비"], ["cafe", "카페·간식"], ["trans", "교통"], ["shop", "쇼핑"], ["home", "생활용품"], ["fun", "문화·여가"], ["health", "의료·건강"], ["gift", "경조사·선물"], ["etc", "기타"]].map(([id, name]) => ({ id, name }));
+const HINTS = ["오늘 쓸 수 있는 생활비 얼마야?", "방금 편의점에서 4,500원 현대카드로 썼어", "오늘 물 2L 마셨어", "오늘 컨디션 85점이야", "오늘 일정 알려줘", "내일 오후 3시에 강남역 약속 추가해 줘", "냉장고 재료로 야식 추천해 줘", "오늘 마실 하이볼 하나 추천해 줘", "가계부 열어줘"];
+const STATUS = { idle: "STANDBY", listening: "LISTENING", thinking: "PROCESSING", speaking: "RESPONDING", error: "ATTENTION" };
+
+// ---------- 화면 ----------
+function mount(){
+  if ($j("#jarvis")) return;
+  const el = document.createElement("div");
+  el.id = "jarvis"; el.className = "jv"; el.hidden = true;
+  el.innerHTML = `<div class="jv-panel" role="dialog" aria-modal="true" aria-label="J.A.R.V.I.S. 음성 비서">
+    <div class="jv-top"><div><div class="hud">J.A.R.V.I.S. // VOICE INTERFACE</div><b class="jv-status" id="jv-status">STANDBY</b></div>
+      <div class="row" style="gap:6px"><button class="jv-ic" id="jv-mute" aria-label="음성 답변 켜기/끄기"></button><button class="jv-ic" data-jv="close" aria-label="닫기">✕</button></div></div>
+    <button class="jv-core" id="jv-core" aria-label="눌러서 말하기">
+      <canvas id="jv-wave" width="640" height="640" aria-hidden="true"></canvas>
+      <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+      <span class="reactor"><i></i><b id="jv-core-label">TAP</b></span>
+    </button>
+    <div class="jv-say" aria-live="polite"><div class="jv-user" id="jv-user"></div><div class="jv-ai" id="jv-ai"></div><div class="jv-acts" id="jv-acts"></div></div>
+    <form class="jv-input" id="jv-form" onsubmit="return false"><input id="jv-text" placeholder="말하거나 입력하세요 (Enter)" autocomplete="off"><button type="button" class="jv-ic" data-jv="mic" aria-label="음성 입력">🎙</button></form>
+    <div class="jv-hints">${HINTS.map(h => `<button data-jvhint="${esc(h)}">${esc(h)}</button>`).join("")}</div>
+    <div class="jv-foot note"><span>⌘K · ⌥Space 열기 · Esc 닫기</span><button class="jv-link" data-jv="dash" id="jv-dash">대시보드로 ›</button></div>
+  </div>`;
+  document.body.appendChild(el);
+  paintMute();
+}
+function paintMute(){ const b = $j("#jv-mute"); if (b) { b.textContent = J.muted ? "🔇" : "🔊"; b.setAttribute("aria-pressed", String(J.muted)); b.title = J.muted ? "음성 답변 꺼짐" : "음성 답변 켜짐"; } }
+function setState(s, label){
+  J.state = s; const el = $j("#jarvis"); if (!el) return;
+  el.dataset.state = s;
+  $j("#jv-status").textContent = label || STATUS[s] || s.toUpperCase();
+  $j("#jv-core-label").textContent = s === "listening" ? "LIVE" : s === "thinking" ? "· · ·" : s === "speaking" ? "VOICE" : SR ? "TAP" : "TYPE";
+}
+function typeOut(el, text, speed = 18){
+  clearInterval(J.typing); el.textContent = ""; let i = 0;
+  J.typing = setInterval(() => { el.textContent = text.slice(0, ++i); if (i >= text.length) clearInterval(J.typing); }, speed);
+}
+function openJarvis(opts = {}){
+  mount();
+  const el = $j("#jarvis"); J.open = true; J.mini = !!opts.mini; el.hidden = false;
+  document.body.classList.toggle("jv-mini", J.mini);
+  $j("#jv-dash").hidden = !J.mini;
+  $j("#jv-user").textContent = ""; $j("#jv-acts").innerHTML = "";
+  if (!$j("#jv-ai").textContent) typeOut($j("#jv-ai"), greeting());
+  setState("idle"); startLoop();
+  if (opts.listen !== false) listen(); else $j("#jv-text").focus();
+}
+function closeJarvis(){
+  stopListen(); if (TTS) TTS.cancel();
+  J.open = false; const el = $j("#jarvis"); if (el) el.hidden = true;
+  if (J.mini) { J.mini = false; document.body.classList.remove("jv-mini"); dropParam(); }
+}
+function dropParam(){ const u = new URL(location.href); if (u.searchParams.has("jarvis")) { u.searchParams.delete("jarvis"); history.replaceState(null, "", u.pathname + (u.search || "") + u.hash); } }
+function greeting(){ const h = new Date().getHours(); return `${h < 12 ? "좋은 아침입니다" : h < 18 ? "좋은 오후입니다" : "좋은 저녁입니다"}. 무엇을 도와드릴까요?`; }
+
+// ---------- 아크 리액터 + 오디오 웨이브 ----------
+let raf = 0;
+function startLoop(){
+  cancelAnimationFrame(raf);
+  const cv = $j("#jv-wave"), ctx = cv.getContext("2d"), N = 120, W = cv.width, C = W / 2;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const draw = t => {
+    if (!J.open) return;
+    const target = { idle: .12, listening: .55, thinking: .3, speaking: .7, error: .2 }[J.state] || .12;
+    J.level += (target + (J.state === "listening" || J.state === "speaking" ? J.pulse || 0 : 0) - J.level) * .08;
+    J.pulse = (J.pulse || 0) * .9;
+    ctx.clearRect(0, 0, W, W);
+    const base = W * .3, time = reduce ? 0 : t / 1000;
+    for (let i = 0; i < N; i++) {
+      const a = i / N * Math.PI * 2 - Math.PI / 2;
+      const n = Math.sin(i * .35 + time * 3.1) * .5 + Math.sin(i * .13 - time * 2.2) * .35 + Math.sin(i * .9 + time * 5.3) * .15;
+      const amp = Math.max(.04, (n * .5 + .5) * J.level) * W * .16;
+      const x1 = C + Math.cos(a) * base, y1 = C + Math.sin(a) * base, x2 = C + Math.cos(a) * (base + amp), y2 = C + Math.sin(a) * (base + amp);
+      const g = ctx.createLinearGradient(x1, y1, x2, y2);
+      g.addColorStop(0, J.state === "thinking" ? "rgba(162,107,255,.9)" : "rgba(0,240,255,.95)"); g.addColorStop(1, "rgba(61,123,255,.05)");
+      ctx.strokeStyle = g; ctx.lineWidth = 3.2; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    raf = requestAnimationFrame(draw);
+  };
+  raf = requestAnimationFrame(draw);
+}
+
+// ---------- 음성 인식(STT) ----------
+function listen(){
+  if (!J.open) return;
+  if (TTS) TTS.cancel();
+  if (!SR) { setState("idle", "TEXT MODE"); typeOut($j("#jv-ai"), "이 브라우저는 음성 인식을 지원하지 않습니다. 아래에 입력해 주세요."); $j("#jv-text").focus(); return; }
+  stopListen();
+  const rec = new SR(); J.rec = rec; J.finalText = "";
+  rec.lang = "ko-KR"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  rec.onstart = () => { setState("listening"); $j("#jv-user").textContent = ""; };
+  rec.onresult = e => {
+    let interim = "", fin = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript; else interim += r[0].transcript; }
+    J.pulse = .45;
+    if (fin) J.finalText += fin;
+    $j("#jv-user").textContent = (J.finalText + interim).trim();
+  };
+  rec.onerror = e => {
+    if (e.error === "no-speech") { setState("idle"); typeOut($j("#jv-ai"), "말씀이 들리지 않았습니다. 가운데를 눌러 다시 말씀해 주세요."); }
+    else if (e.error === "not-allowed" || e.error === "service-not-allowed") { setState("error", "MIC BLOCKED"); typeOut($j("#jv-ai"), "마이크를 쓸 수 없습니다. 가운데를 눌러 다시 시도하거나, 브라우저 설정에서 마이크를 허용해 주세요."); }
+    else if (e.error !== "aborted") { setState("error"); typeOut($j("#jv-ai"), "음성 인식에 실패했습니다. 다시 시도하거나 입력해 주세요."); }
+  };
+  rec.onend = () => { J.rec = null; const t = J.finalText.trim(); if (t) handle(t); else if (J.state === "listening") setState("idle"); };
+  try { rec.start(); } catch (e) { setState("idle", "TAP TO TALK"); typeOut($j("#jv-ai"), "가운데를 눌러 말씀해 주세요."); }
+}
+function stopListen(){ if (J.rec) { try { J.rec.onend = null; J.rec.abort(); } catch (e) {} J.rec = null; } }
+
+// ---------- 음성 합성(TTS): 차분한 중저음 ----------
+let voice = null;
+function pickVoice(){
+  if (!TTS) return;
+  const ko = TTS.getVoices().filter(v => /^ko/i.test(v.lang));
+  voice = ko.find(v => /minsu|injoon|jinho|hyun|male|남/i.test(v.name)) || ko.find(v => /google/i.test(v.name)) || ko[0] || null;
+}
+if (TTS) { pickVoice(); TTS.addEventListener?.("voiceschanged", pickVoice); }
+function speak(text){
+  return new Promise(res => {
+    if (J.muted || !TTS || !text) { setState("idle"); res(); return; }
+    TTS.cancel();
+    const u = new SpeechSynthesisUtterance(text.replace(/[•·]/g, ", "));
+    u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = 1.02; u.pitch = .78; u.volume = 1;
+    u.onstart = () => setState("speaking");
+    u.onboundary = () => { J.pulse = .5; };
+    u.onend = u.onerror = () => { if (J.state === "speaking") setState("idle"); res(); };
+    TTS.speak(u);
+    setTimeout(() => { if (!TTS.speaking && J.state !== "speaking") { setState("idle"); res(); } }, 1500); // 자동재생이 막힌 경우
+  });
+}
+
+// ---------- 명령 처리 ----------
+function context(){
+  const C = H(), S = C.S, st = S.ext.settings || {}, now = new Date();
+  const cats = (st.cats || []).filter(c => c.name).map(c => ({ id: c.id, name: c.name }));
+  const ings = (S.ext.ings || []).map(x => ({ n: x.name, d: x.expires_on ? C.diffDays(x.expires_on, C.today()) : null })).filter(x => x.d === null || x.d >= 0).sort((a, b) => (a.d ?? 999) - (b.d ?? 999)).slice(0, 40).map(x => x.d === null ? x.n : `${x.n}(D-${x.d})`);
+  let cocktails = [];
+  if (window.HB && S.ext.bar) cocktails = window.HB.RECIPES.filter(r => window.HB.check(r, S.ext.bar.items || []).ok).slice(0, 30).map(r => `${r.name}: ${r.ings.filter(g => g.ml).map(g => `${window.HB.kindLabel(g.k)} ${g.ml}ml`).join(", ")} [${r.tags.join("/")}]`);
+  return {
+    now: `${C.today()} (${C.DOW[now.getDay()]}요일) ${C.pad(now.getHours())}:${C.pad(now.getMinutes())}`,
+    routines: C.todayLog().routines.map(r => ({ id: r.id, name: r.name, done: !!r.done })),
+    cats: cats.length ? cats : MONEY_DEFAULT_CATS, cards: (st.cards || []).map(c => c.name).filter(Boolean),
+    ingredients: ings, cocktails,
+  };
+}
+async function handle(text){
+  const C = H();
+  stopListen(); $j("#jv-user").textContent = text; $j("#jv-acts").innerHTML = ""; J.undo = null;
+  if (!C || !C.S.user) { setState("error"); typeOut($j("#jv-ai"), "먼저 로그인해 주세요."); return; }
+  setState("thinking"); typeOut($j("#jv-ai"), "분석 중입니다…", 30);
+  let r;
+  try { r = (await C.ai({ mode: "jarvis", text, context: context() })).result; }
+  catch (e) { setState("error"); typeOut($j("#jv-ai"), e.message); speak(e.message); return; }
+  let out;
+  try { out = await run(r.intent, r.params || {}, r.reply || ""); }
+  catch (e) { out = { say: `실행하지 못했습니다. ${e.message}` }; }
+  typeOut($j("#jv-ai"), out.say);
+  $j("#jv-acts").innerHTML = out.acts || "";
+  await speak(out.say);
+  if (out.after) out.after();
+}
+const spokenTime = t => { if (!t) return ""; const [h, m] = t.split(":").map(Number); return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`; };
+const spokenDay = d => { const C = H(), x = C.D(d), n = C.diffDays(d, C.today()); return n === 0 ? "오늘" : n === 1 ? "내일" : n === 2 ? "모레" : n === -1 ? "어제" : `${x.getMonth() + 1}월 ${x.getDate()}일 ${C.DOW[x.getDay()]}요일`; };
+const okDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
+const okTime = t => /^\d{2}:\d{2}$/.test(t || "") ? t : null;
+
+async function run(intent, p, reply){
+  const C = H(), S = C.S, sb = C.sb;
+  switch (intent) {
+    case "money_today": {
+      const m = C.moneySummary();
+      if (!m) return { say: "Money 가계부의 월급과 예산 정보가 아직 없습니다. Money 앱에서 먼저 설정해 주세요." };
+      let say = `오늘 쓸 수 있는 생활비는 ${C.won(m.perDay)}입니다. 이번 달 남은 생활비는 ${C.won(Math.max(0, m.left))}, 남은 기간은 ${m.daysLeft}일입니다.`;
+      if (m.left < 0) say = `이번 달 생활비 예산을 ${C.won(-m.left)} 초과했습니다. 남은 ${m.daysLeft}일은 지출을 줄이시는 게 좋겠습니다.`;
+      if (m.soon.length) say += ` 7일 안에 ${m.soon.slice(0, 3).map(f => f.name).join(", ")} 등 고정비 ${C.won(m.soonSum)}이 나갈 예정입니다.`;
+      return { say };
+    }
+    case "money_add": {
+      const amt = Math.round(Number(String(p.amount ?? "").replace(/[^\d.]/g, "")) || 0);
+      if (amt <= 0) return { say: "금액을 알아듣지 못했습니다. 금액을 포함해서 다시 말씀해 주세요." };
+      const cats = context().cats, cat = cats.some(c => c.id === p.cat) ? p.cat : (cats.some(c => c.id === "etc") ? "etc" : cats[0].id);
+      const d = okDate(p.date) && p.date <= C.today() ? p.date : C.today();
+      const row = { id: C.uid(), d, type: "out", cat, amt, memo: String(p.memo || "지출").slice(0, 60), method: String(p.method || "").slice(0, 30), fixed_id: null, sample: false, deleted: false };
+      const r = await sb.from("transactions").insert(row).select("d,type,cat,amt,fixed_id,deleted,id").single();
+      if (r.error) throw new Error(r.error.message);
+      if (d.slice(0, 7) === C.today().slice(0, 7)) { S.ext.tx = [...(S.ext.tx || []), r.data]; C.cache(); C.render(); }
+      J.undo = async () => { await sb.from("transactions").update({ deleted: true }).eq("id", row.id); S.ext.tx = (S.ext.tx || []).filter(x => x.id !== row.id); C.cache(); C.render(); };
+      const catName = (cats.find(c => c.id === cat) || {}).name || cat;
+      const m = C.moneySummary();
+      return { say: `${row.memo} ${C.won(amt)}${row.method ? `, ${row.method}` : ""} 지출을 ${catName}로 기록했습니다.${m ? ` 오늘 쓸 수 있는 생활비는 이제 ${C.won(m.perDay)}입니다.` : ""}`, acts: undoBtn() + openBtn("money", "Money 열기") };
+    }
+    case "routine_done": {
+      const l = C.todayLog(), ids = (Array.isArray(p.ids) ? p.ids : [p.ids]).map(String), done = p.done !== false;
+      const hit = l.routines.filter(r => ids.includes(String(r.id)));
+      if (!hit.length) return { say: `해당 루틴을 찾지 못했습니다. 오늘 루틴은 ${l.routines.map(r => r.name).join(", ")}입니다.` };
+      const prev = hit.map(r => r.done); hit.forEach(r => r.done = done); C.saveLog(); C.render();
+      J.undo = async () => { hit.forEach((r, i) => r.done = prev[i]); C.saveLog(); C.render(); };
+      const k = l.routines.filter(r => r.done).length, all = k === l.routines.length;
+      return { say: `${hit.map(r => r.name).join(", ")}${done ? " 완료로" : " 미완료로"} 기록했습니다. 오늘 루틴 ${l.routines.length}개 중 ${k}개 완료${all ? `, 모두 끝냈습니다. ${C.streak()}일 연속입니다` : ""}.`, acts: undoBtn() };
+    }
+    case "condition_log": {
+      const l = C.todayLog(), prev = { ...l }, said = [];
+      const num = (v, mn, mx) => { const n = Number(v); return isFinite(n) ? Math.min(mx, Math.max(mn, n)) : null; };
+      if (p.condition != null && num(p.condition, 0, 100) != null) { l.condition = Math.round(num(p.condition, 0, 100)); said.push(`컨디션 ${l.condition}점`); }
+      if (p.sleep_hours != null && num(p.sleep_hours, 0, 24) != null) { l.sleep_hours = num(p.sleep_hours, 0, 24); said.push(`수면 ${l.sleep_hours}시간`); }
+      if (p.room_temp != null && num(p.room_temp, -10, 50) != null) { l.room_temp = num(p.room_temp, -10, 50); said.push(`방 온도 ${l.room_temp}도`); }
+      if (p.humidity != null && num(p.humidity, 0, 100) != null) { l.humidity = Math.round(num(p.humidity, 0, 100)); said.push(`습도 ${l.humidity}퍼센트`); }
+      if (typeof p.alcohol === "boolean") { l.alcohol = p.alcohol; said.push(p.alcohol ? "전날 음주" : "음주 없음"); }
+      if (typeof p.caffeine === "boolean") { l.caffeine = p.caffeine; said.push(p.caffeine ? "오후 카페인" : "카페인 없음"); }
+      if (!said.length) return { say: "기록할 값을 알아듣지 못했습니다. 예를 들어 컨디션 85점, 7시간 잤어처럼 말씀해 주세요." };
+      C.saveLog(); C.render();
+      J.undo = async () => { Object.assign(l, { condition: prev.condition, sleep_hours: prev.sleep_hours, room_temp: prev.room_temp, humidity: prev.humidity, alcohol: prev.alcohol, caffeine: prev.caffeine }); C.saveLog(); C.render(); };
+      return { say: `${said.join(", ")}으로 오늘 기록을 업데이트했습니다.`, acts: undoBtn() };
+    }
+    case "schedule_query": {
+      const from = okDate(p.date) ? p.date : C.today(), days = Math.min(31, Math.max(1, Number(p.days) || 1)), to = C.addDays(from, days - 1);
+      const items = C.itemsIn(from, to, { ev: true, work: true, fixed: true, career: true });
+      const when = days === 1 ? spokenDay(from) : `${spokenDay(from)}부터 ${days}일 동안`;
+      if (!items.length) return { say: `${when} 등록된 일정이 없습니다.`, acts: openBtn("calendar", "캘린더 보기") };
+      const list = items.slice(0, 6).map(e => `${days > 1 ? spokenDay(e.day) + " " : ""}${e.time ? spokenTime(e.time) + " " : ""}${e.title.replace(/^[^\w가-힣]+/u, "")}`);
+      return { say: `${when} 일정은 ${items.length}건입니다. ${list.join(", ")}${items.length > 6 ? ` 외 ${items.length - 6}건` : ""}입니다.`, acts: openBtn("calendar", "캘린더 보기"), after: () => { S.sel = S.cur = from; } };
+    }
+    case "event_add": {
+      const title = String(p.title || "").trim().slice(0, 80); if (!title) return { say: "일정 제목을 알아듣지 못했습니다. 다시 말씀해 주세요." };
+      const row = { title, day: okDate(p.day) ? p.day : C.today(), start_time: okTime(p.start_time), end_time: okTime(p.end_time), place: String(p.place || "").slice(0, 80), category: ["개인", "커플", "면접", "기타"].includes(p.category) ? p.category : "개인", memo: "", source: "ai" };
+      const r = await sb.from("hub_events").insert(row).select().single();
+      if (r.error) throw new Error(r.error.message);
+      S.events.push(r.data); C.cache(); C.render();
+      J.undo = async () => { await sb.from("hub_events").delete().eq("id", r.data.id); S.events = S.events.filter(x => x.id !== r.data.id); C.cache(); C.render(); };
+      return { say: `${spokenDay(row.day)}${row.start_time ? " " + spokenTime(row.start_time) : ""}${row.place ? `, ${row.place}` : ""}에 ${title} 일정을 추가했습니다.`, acts: undoBtn() + openBtn("calendar", "캘린더 보기"), after: () => { S.sel = S.cur = row.day; } };
+    }
+    case "fridge_recipe":
+      if (!(S.ext.ings || []).length) return { say: "냉장고에 등록된 재료가 없습니다. Home & Living에서 재료를 먼저 등록해 주세요.", acts: openBtn("living", "냉장고 열기") };
+      return { say: reply || "추천할 메뉴를 찾지 못했습니다.", acts: openBtn("living", "냉장고 열기") };
+    case "bar_recommend":
+      if (!S.ext.bar) return { say: "홈바 재고 정보가 없습니다. Home Bar에서 재고를 먼저 등록해 주세요.", acts: openBtn("bar", "홈바 열기") };
+      return { say: reply || "지금 재고로 만들 수 있는 칵테일이 없습니다.", acts: openBtn("bar", "홈바 열기") };
+    case "open_app": {
+      const app = String(p.app || "");
+      if (APP_URL[app]) return { say: `${APP_NAME[app]} 열겠습니다.`, after: () => setTimeout(() => { location.href = APP_URL[app]; }, 200) };
+      const v = { calendar: "cal", notes: "notes", dashboard: "dash" }[app];
+      if (v) return { say: `${APP_NAME[app]} 열겠습니다.`, after: () => { closeJarvis(); C.setView(v); } };
+      return { say: "어떤 앱을 열지 알아듣지 못했습니다. 가계부, 홈바, 커리어, 냉장고, 취미 중에서 말씀해 주세요." };
+    }
+    default: return { say: reply || "죄송합니다, 다시 말씀해 주세요." };
+  }
+}
+const undoBtn = () => `<button class="btn sm ghost" data-jv="undo">↶ 실행 취소</button>`;
+const openBtn = (app, label) => `<button class="btn sm" data-jvopen="${app}">${label}</button>`;
+
+// ---------- 이벤트 ----------
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-jv],[data-jvhint],[data-jvopen],#jv-core,#jv-mute");
+  if (!b) { if (J.open && e.target.id === "jarvis" && !J.mini) closeJarvis(); return; }
+  if (b.id === "jv-core") { if (J.state === "listening") stopListen(), setState("idle"); else listen(); return; }
+  if (b.id === "jv-mute") { J.muted = !J.muted; store.set("muted", J.muted); paintMute(); if (J.muted && TTS) TTS.cancel(); return; }
+  if (b.dataset.jvhint) { handle(b.dataset.jvhint); return; }
+  if (b.dataset.jvopen) { const a = b.dataset.jvopen; if (APP_URL[a]) location.href = APP_URL[a]; else { closeJarvis(); H().setView({ calendar: "cal", notes: "notes" }[a] || "dash"); } return; }
+  switch (b.dataset.jv) {
+    case "close": closeJarvis(); break;
+    case "dash": closeJarvis(); break;
+    case "mic": listen(); break;
+    case "undo": if (J.undo) { const u = J.undo; J.undo = null; await u(); b.remove(); typeOut($j("#jv-ai"), "방금 실행한 작업을 취소했습니다."); speak("취소했습니다."); } break;
+  }
+});
+document.addEventListener("keydown", e => {
+  const k = (e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K");
+  const opt = e.altKey && (e.code === "Space" || e.key === " " || e.key === " ");
+  if (k || opt) { e.preventDefault(); if (J.open) { if (J.state === "listening") stopListen(), setState("idle"); else listen(); } else if (!(H() && H().isModalOpen())) openJarvis(); return; }
+  if (!J.open) return;
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeJarvis(); return; }
+  if (e.key === "Enter" && e.target.id === "jv-text" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); const t = e.target.value.trim(); if (t) { e.target.value = ""; handle(t); } }
+}, true);
+
+// ?jarvis=1 → 로그인되면 미니 HUD를 띄우고 바로 듣기 시작
+function fromUrl(){
+  if (!new URLSearchParams(location.search).has("jarvis")) return;
+  const go = () => { const C = H(); if (C && C.S.user && !J.open) openJarvis({ mini: true }); };
+  window.addEventListener("hub:login", go); setTimeout(go, 400);
+}
+window.Jarvis = { open: openJarvis, close: closeJarvis };
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fromUrl); else fromUrl();
+})();

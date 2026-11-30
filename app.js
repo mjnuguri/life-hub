@@ -205,7 +205,7 @@ function viewDash(){
   return `<header class="glass hbar">
     <div class="hgreet"><div class="hud">LIFE HUB // PERSONAL OS</div><b>${greet()}</b><span class="clock" id="clock">${clockText()}</span></div>
     <nav class="dock" aria-label="앱 런처">${dock}</nav>
-    <div class="hsearch"><label class="search"><span aria-hidden="true">⌕</span><input id="q" placeholder="통합 검색: 메모, 일정, 식재료, 애창곡, 챔피언…" value="${esc(S.q)}" autocomplete="off"><kbd class="kbd">⌘K</kbd></label><div id="sres">${searchHtml()}</div></div>
+    <div class="hsearch"><label class="search"><span aria-hidden="true">⌕</span><input id="q" placeholder="통합 검색: 메모, 일정, 식재료, 애창곡, 챔피언…" value="${esc(S.q)}" autocomplete="off"><kbd class="kbd">/</kbd></label><div id="sres">${searchHtml()}</div></div>
   </header>
   ${errBox()}
   <div class="bento">
@@ -318,8 +318,8 @@ function searchHtml(){
 }
 
 // ---------- 캘린더 ----------
-function itemsIn(from, to){
-  const out = [], F = S.filt, st = S.ext.settings || {};
+function itemsIn(from, to, F = S.filt){
+  const out = [], st = S.ext.settings || {};
   if (F.ev) S.events.forEach(e => e.day >= from && e.day <= to && out.push({ day: e.day, time: e.start_time || "", end: e.end_time || "", title: e.title, sub: e.place, tag: CATS[e.category] || "t-ev", cat: e.category, id: e.id }));
   const months = []; for (let d = from.slice(0, 7) + "-01"; d <= to; d = addDays(d, lastDay(D(d).getFullYear(), D(d).getMonth() + 1))) months.push(d.slice(0, 7));
   if (F.work && st.work && st.work.shifts) {
@@ -556,14 +556,18 @@ document.addEventListener("change", async e => {
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { if (MOD) closeModal(); else if (S.q) { S.q = ""; render(); } }
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && e.target.id === "n-in") { e.preventDefault(); addNote(); }
-  if ((e.metaKey || e.ctrlKey) && e.key === "k") { e.preventDefault(); if (S.view !== "dash") { S.view = "dash"; render(); } const q = $("#q"); if (q) q.focus(); }
+  if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || "")) && !MOD) { e.preventDefault(); if (S.view !== "dash") { S.view = "dash"; render(); } const q = $("#q"); if (q) q.focus(); }
 });
 window.addEventListener("online", loadAll);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !MOD) loadAll(); });
 
+// J.A.R.V.I.S.(jarvis.js)가 같은 상태·저장 함수를 쓰도록 내보내요
+window.HubCore = { S, get sb(){ return sb; }, ai, todayLog, saveLog, streak, moneySummary, livingSummary, cocktail, itemsIn, render, cache, APPS, today, addDays, diffDays, D, DOW, pad, won, md, uid, toast, isModalOpen: () => !!MOD,
+  setView(v){ S.view = v; LS.set("view", v); render(); window.scrollTo(0, 0); } };
 function boot(){
   S.booted = !sb; render(); loadBarEngine();
-  if (sb) sb.auth.onAuthStateChange((ev, session) => setTimeout(() => { S.booted = true; if (session && session.user) { if (!S.user || S.user.id !== session.user.id) { S.user = session.user; render(); loadAll(); } } else { S.user = null; render(); } }, 0));
+  window.dispatchEvent(new Event("hub:ready"));
+  if (sb) sb.auth.onAuthStateChange((ev, session) => setTimeout(() => { S.booted = true; if (session && session.user) { if (!S.user || S.user.id !== session.user.id) { S.user = session.user; render(); loadAll(); window.dispatchEvent(new Event("hub:login")); } } else { S.user = null; render(); } }, 0));
   if ("serviceWorker" in navigator) {
     const had = !!navigator.serviceWorker.controller; let reloaded = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !reloaded && !MOD && !S.ibusy) { reloaded = true; location.reload(); } });

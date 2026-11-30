@@ -83,9 +83,9 @@ Deno.serve(async (req) => {
   // deno-lint-ignore no-explicit-any
   let body: { mode?: string; messages?: { role: string; content: string }[]; context?: string; items?: any[]; categories?: any; images?: string[]; tier?: string };
   try { body = await req.json(); } catch { return json({ error: "요청 형식이 잘못됐어요" }, 400); }
-  const MODES = ["report", "classify", "vision", "label", "bar", "quiz", "job_analyze", "mock_interview", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight"];
+  const MODES = ["report", "classify", "vision", "label", "bar", "quiz", "job_analyze", "mock_interview", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis"];
   const mode = MODES.includes(String(body.mode)) ? String(body.mode) : "chat";
-  const ONE_SHOT = ["classify", "vision", "label", "quiz", "job_analyze", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight"];
+  const ONE_SHOT = ["classify", "vision", "label", "quiz", "job_analyze", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis"];
   const messages = (Array.isArray(body.messages) ? body.messages : [])
     .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
     .slice(-20)
@@ -114,6 +114,7 @@ Deno.serve(async (req) => {
   if (mode === "wr_patch") return wrPatch(key, body);
   if (mode === "hub_event_scan") return hubEventScan(key, body);
   if (mode === "hub_insight") return hubInsight(key, body);
+  if (mode === "jarvis") return jarvis(key, body);
 
   // 모의면접: tier "fast"면 Flash, 아니면(기본 "deep") GLM-5.3
   const deep = mode === "report" || (mode === "mock_interview" && body.tier !== "fast");
@@ -500,4 +501,41 @@ JSON 하나만 출력: {"headline":"","best_temp":null,"best_humidity":null,"bes
   const { result, error, status } = await askJson(key, FLASH(), prompt, 6000);
   if (!result || !result.headline) return json({ error: "분석하지 못했어요. 다시 시도해 주세요.", status, detail: error }, 502);
   return json({ result });
+}
+
+// J.A.R.V.I.S. 의도 파싱: {text, context:{now, routines[], cats[], cards[], ingredients[], cocktails[], apps[]}} → {intent, params, reply}
+// 실행(DB 조회·기록)은 앱이 하고, 여기서는 자연어 → 의도·파라미터 JSON만 만들어요 (GLM-5.3-Flash)
+const JARVIS_INTENTS = ["money_today", "money_add", "routine_done", "condition_log", "schedule_query", "event_add", "fridge_recipe", "bar_recommend", "open_app", "chat"];
+// deno-lint-ignore no-explicit-any
+async function jarvis(key: string, body: any) {
+  const text = clip(body.text, 500).trim();
+  if (!text) return json({ error: "명령이 비어 있어요" }, 400);
+  const ctx = body.context || {};
+  const prompt = `너는 개인 OS "Life Hub"의 음성 비서 J.A.R.V.I.S.야. 사용자의 한국어 음성 명령(음성 인식 결과라 오타·띄어쓰기 오류가 있을 수 있음)을 의도와 파라미터로 바꿔.
+[지금] ${clip(ctx.now, 40)}
+[오늘 루틴] ${clip(JSON.stringify(ctx.routines || []), 600)}
+[가계부 지출 카테고리 id=이름] ${clip(JSON.stringify(ctx.cats || []), 900)}
+[결제수단] ${clip(JSON.stringify(ctx.cards || []), 300)}
+[냉장고 재료(이름, 유통기한까지 남은 일수)] ${clip(JSON.stringify(ctx.ingredients || []), 1500)}
+[지금 만들 수 있는 칵테일] ${clip(JSON.stringify(ctx.cocktails || []), 2000)}
+
+intent는 다음 중 하나:
+- money_today: 오늘 쓸 수 있는 생활비·남은 돈·예산·고정비 질문. params {}
+- money_add: 지출 기록. params {"amount":숫자(원), "memo":"가맹점/내용 짧게", "cat":"위 카테고리 id 중 하나(편의점·식당→식비 계열, 커피→카페 계열, 모르면 etc)", "method":"위 결제수단 이름 중 가장 비슷한 것, 없으면 말한 그대로, 말 안 했으면 \"\"", "date":"YYYY-MM-DD(말 안 했으면 오늘)"}
+- routine_done: 루틴 완료. params {"ids":["위 루틴 id들"], "done":true|false}
+- condition_log: 컨디션·수면 기록. params 중 말한 것만: {"condition":0~100, "sleep_hours":숫자, "room_temp":숫자, "humidity":숫자, "alcohol":true|false, "caffeine":true|false} (5점 만점으로 말하면 ×20)
+- schedule_query: 일정 조회. params {"date":"YYYY-MM-DD", "days":조회할 일수(오늘=1, 이번 주=7)}
+- event_add: 일정 추가. params {"title":"짧은 제목", "day":"YYYY-MM-DD", "start_time":"HH:MM"|null, "end_time":"HH:MM"|null, "place":"", "category":"개인"|"커플"|"면접"|"기타"}
+- fridge_recipe: 냉장고 재료로 요리·야식 추천. reply에 위 재료만 써서 1~2개 추천 (유통기한 임박 재료 우선, 메뉴명 + 핵심 재료 + 한 줄 조리법)
+- bar_recommend: 칵테일·하이볼 추천. reply에 위 '만들 수 있는 칵테일' 중에서만 1개 골라 이름·재료·한 줄 이유 (없으면 없다고)
+- open_app: 앱 열기. params {"app":"money"|"bar"|"career"|"living"|"hobby"|"calendar"|"notes"|"dashboard"} (가계부=money, 홈바=bar, 커리어·공부·면접=career, 냉장고·살림=living, 노래방·게임·와일드리프트=hobby)
+- chat: 그 밖의 질문·잡담. reply에 답.
+상대 날짜("내일", "다음 주 금요일", "오후 3시")는 [지금] 기준으로 절대값으로 바꿔.
+reply: 자비스 말투(차분한 존댓말, "~입니다", "~했습니다")로 1~2문장, 소리 내 읽기 좋게 이모지·기호 없이. 기록·조회 의도는 짧게 확인 문장만.
+JSON 하나만 출력: {"intent":"","params":{},"reply":""}
+
+[명령] ${text}`;
+  const { result, error, status } = await askJson(key, FLASH(), prompt, 4000);
+  if (!result || !JARVIS_INTENTS.includes(result.intent)) return json({ error: "명령을 이해하지 못했어요. 다시 말씀해 주세요.", status, detail: error, raw: result }, 502);
+  return json({ result: { intent: result.intent, params: result.params || {}, reply: clip(result.reply, 600) } });
 }

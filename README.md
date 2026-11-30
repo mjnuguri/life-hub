@@ -9,11 +9,19 @@
 - 디자인: 심해·우주 다크 그라데이션 + 오로라 글로우(시안 #00F0FF · 일렉트릭 블루 · 바이올렛), 반투명 유리 카드(`backdrop-filter: blur(20px)`), 숫자는 JetBrains Mono
 
 ## 탭
-- **통합 대시보드**: 앱 런처 독, 통합 검색(⌘K), 데일리 루틴 원탭 체크(연속 달성 🔥·주간 달성률), 수면·컨디션 퀵 로그(컨디션·수면·온습도·음주·카페인), AI 컨디션 인사이트, 연동 위젯 4개
+- **통합 대시보드**: 앱 런처 독, 통합 검색(/), 데일리 루틴 원탭 체크(연속 달성 🔥·주간 달성률), 수면·컨디션 퀵 로그(컨디션·수면·온습도·음주·카페인), AI 컨디션 인사이트, 연동 위젯 4개
 - **올인원 캘린더**: 월간/주간, 직접 일정(`hub_events`) + Money 근무 스케줄·고정비 출금일 + Career 면접·마감을 색상 태그로 통합, 필터 토글, 카톡·예약 문자 캡처 → AI 일정 등록
 - **인박스**: 빠른 메모(링크 자동 연결, 고정) + 할 일 체크리스트 (`hub_notes`)
 
-## 다른 앱 연동 (읽기 전용)
+## 🎙 J.A.R.V.I.S. 음성 비서
+- 호출: 앱 어디서든 `⌘K`(Ctrl+K) 또는 `⌥Space` → 홀로그램 HUD + 바로 음성 인식. 통합 검색은 `/`
+- 외부 호출: `https://mjnuguri.github.io/life-hub/?jarvis=1` → 대시보드 대신 미니 HUD가 뜨고 음성 인식 자동 시작 (macOS 단축어 'URL 열기'에 연결)
+- 음성: 브라우저 내장 Web Speech API (인식 `ko-KR`, 합성은 한국어 목소리·낮은 피치). 🔇 토글로 음성 답변 끄기, 텍스트 입력도 가능
+- 의도 파싱: `ai` 함수 `jarvis` 모드(GLM-5.3-Flash)가 `{intent, params, reply}` JSON을 돌려주고, 실제 조회·기록은 앱에서 실행 (`jarvis.js`)
+  - `money_today` 생활비 조회 / `money_add` → `transactions` INSERT / `routine_done`·`condition_log` → `hub_daily_logs` / `schedule_query` / `event_add` → `hub_events` / `fridge_recipe` / `bar_recommend` / `open_app`
+  - 기록한 작업은 HUD의 '실행 취소'로 되돌릴 수 있어요
+
+## 다른 앱 연동 (자비스의 지출 기록 외에는 읽기 전용)
 | 위젯 | 테이블·컬럼 |
 |---|---|
 | Money | `settings.data` (`cats[].group/budget`, `income`, `preset`, `fixed[] {id,name,cat,day,amount}`, `work.jobs/shifts`), `transactions` (`d,type,cat,amt,fixed_id,deleted`) — Money📖의 `livingBudget()`·`daysLeft()`·`upcomingFixed()`와 같은 계산 |
@@ -26,4 +34,4 @@ Career에는 면접 날짜 컬럼이 따로 없어서, 상태가 `1차면접`·`
 ## AI 서버 함수
 `supabase/functions/ai/index.ts` (여섯 앱 공용, **이 폴더가 최신 원본**)
 - 배포: `npx supabase@2 functions deploy ai --project-ref qydxvhydponohecpkfks --use-api`
-- 이 앱의 모드: `hub_event_scan` (캡처 → 일정, GLM-5.3-Flash 비전), `hub_insight` (수면·환경 기록 → 최적 온습도·루틴 조합 브리핑)
+- 이 앱의 모드: `hub_event_scan` (캡처 → 일정, GLM-5.3-Flash 비전), `hub_insight` (수면·환경 기록 → 최적 온습도·루틴 조합 브리핑), `jarvis` (음성 명령 → 의도·파라미터)
