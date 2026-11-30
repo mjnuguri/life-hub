@@ -28,6 +28,7 @@
   - `news`·`sports`·`web_search`: `ai` 함수 `live` 모드가 최신 기사·검색 결과를 가져와 GLM-5.3-Flash로 2~3문장 요약, HUD에 출처 링크. 일반 검색(`web_search`)은 **Tavily**(비밀값 `TAVILY_API_KEY`, 무료 월 1,000회)가 있으면 웹 전체에서 찾고, 뉴스·경기는 Google 뉴스로 아껴 씀. 네이버 검색 API(비밀값 `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`, 무료 하루 2만 5천 회)가 있으면 우선, 없으면 Google 뉴스 RSS
   - `sports`: 축구 주요 리그·챔스·NBA·MLB·NFL·NHL 일정과 결과는 ESPN 공개 데이터(무료·키 없음)로 정확히, 그 밖(KBO 등)은 뉴스 검색으로
   - `note_add`·`todo_query`: "우유 사기 할 일에 추가해 줘", "할 일 뭐 남았어?" → `hub_notes`
+  - `bedtime`: "잘 준비할게" → 남은 루틴·내일 첫 일정/근무·내일 아침 날씨와 옷차림·최적 온습도 안내 + 오늘 밤 방 환경(온도·습도·음주·카페인) 기록 창 → **내일 날짜** 기록에 저장(내일 아침 컨디션과 짝)
   - `briefing`: "좋은 아침" → 날씨·오늘 일정·오늘 쓸 수 있는 돈·임박 식재료·남은 루틴·할 일. 그날 처음 에코를 부르면 자동(HUD의 '아침 브리핑' 체크로 끄기)
   - 대화 기억: 직전 6턴(15분)을 함께 보내 "그럼 내일은?", "그 전 경기는?" 같은 이어지는 질문을 이해
   - `fx`: 환율(open.er-api.com, 무료·키 없음) / `stock`: 주가(Yahoo Finance 시세, 무료·비공식 — 실패하면 뉴스로 대체). 코드는 `supabase/functions/ai/live.ts`

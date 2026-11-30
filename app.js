@@ -91,18 +91,20 @@ async function dbErr(r, msg){ if (r.error) { toast(msg + ": " + r.error.message)
 function loadBarEngine(){ if (window.HB) return; const s = document.createElement("script"); s.src = "../homebar/bar.js"; s.onload = () => softRender(); s.onerror = () => {}; document.head.appendChild(s); }
 
 // ---------- 루틴·수면 기록 ----------
-const routineList = () => { const l = S.logs.find(x => (x.routines || []).length); return l ? l.routines.map(r => ({ id: r.id, name: r.name, icon: r.icon })) : DEFAULT_ROUTINES; };
-function todayLog(){
-  let l = S.logs.find(x => x.day === today());
-  if (!l) { l = { day: today(), routines: routineList().map(r => ({ ...r, done: false })), condition: null, sleep_hours: null, room_temp: null, humidity: null, alcohol: false, caffeine: false, memo: "" }; S.logs.unshift(l); }
+const routineList = () => { const l = S.logs.find(x => x.day <= today() && (x.routines || []).length); return l ? l.routines.map(r => ({ id: r.id, name: r.name, icon: r.icon })) : DEFAULT_ROUTINES; };
+// 날짜별 하루 기록 (취침 모드는 오늘 밤 환경을 '내일' 기록에 미리 저장해요 — 내일 아침 컨디션과 짝이 맞게)
+function logFor(day){
+  let l = S.logs.find(x => x.day === day);
+  if (!l) { l = { day, routines: routineList().map(r => ({ ...r, done: false })), condition: null, sleep_hours: null, room_temp: null, humidity: null, alcohol: false, caffeine: false, memo: "" }; S.logs.unshift(l); S.logs.sort((a, b) => b.day.localeCompare(a.day)); }
   return l;
 }
-let saveTimer = null;
-function saveLog(){
-  cache(); clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
+const todayLog = () => logFor(today());
+const saveTimers = {};
+function saveLog(day = today()){
+  cache(); clearTimeout(saveTimers[day]);
+  saveTimers[day] = setTimeout(async () => {
     if (!sb || !S.user) return;
-    const l = todayLog();
+    const l = logFor(day);
     const row = { user_id: S.user.id, day: l.day, routines: l.routines, condition: l.condition, sleep_hours: l.sleep_hours, room_temp: l.room_temp, humidity: l.humidity, alcohol: !!l.alcohol, caffeine: !!l.caffeine, memo: l.memo || "" };
     const r = await sb.from("hub_daily_logs").upsert(row, { onConflict: "user_id,day" }).select().single();
     if (!(await dbErr(r, "기록을 저장하지 못했어요"))) { Object.assign(l, r.data); cache(); }
@@ -516,7 +518,7 @@ document.addEventListener("click", async e => {
     case "closeBtn": closeModal(); break;
     case "routineEdit": MOD = { type: "routine", list: todayLog().routines.map(r => ({ ...r })) }; renderModal(); break;
     case "rtAdd": readRt(); MOD.list.push({ id: uid(), name: "", icon: "✨", done: false }); renderModal(); { const n = $(`#rt-nm-${MOD.list.length - 1}`); if (n) n.focus(); } break;
-    case "rtSave": { readRt(); const list = MOD.list.filter(r => r.name.trim()).map(r => ({ id: r.id, name: r.name.trim().slice(0, 20), icon: (r.icon || "✨").trim().slice(0, 4), done: !!r.done })); if (!list.length) { toast("루틴을 하나 이상 남겨 주세요"); break; } todayLog().routines = list; closeModal(); render(); saveLog(); toast("루틴을 저장했어요"); break; }
+    case "rtSave": { readRt(); const list = MOD.list.filter(r => r.name.trim()).map(r => ({ id: r.id, name: r.name.trim().slice(0, 20), icon: (r.icon || "✨").trim().slice(0, 4), done: !!r.done })); if (!list.length) { toast("루틴을 하나 이상 남겨 주세요"); break; } todayLog().routines = list; S.logs.filter(l => l.day > today()).forEach(l => { l.routines = list.map(r => ({ ...r, done: false })); saveLog(l.day); }); closeModal(); render(); saveLog(); toast("루틴을 저장했어요"); break; }
     case "insight": runInsight(); break;
     case "evNew": MOD = { type: "ev", id: null, d: blankEv(today()) }; renderModal(); break;
     case "evNewSel": MOD = { type: "ev", id: null, d: blankEv(S.sel) }; renderModal(); break;
@@ -562,7 +564,7 @@ window.addEventListener("online", loadAll);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !MOD) loadAll(); });
 
 // 음성 비서 에코(jarvis.js)가 같은 상태·저장 함수를 쓰도록 내보내요
-window.HubCore = { S, get sb(){ return sb; }, ai, todayLog, saveLog, streak, moneySummary, livingSummary, cocktail, itemsIn, render, cache, APPS, today, addDays, diffDays, D, DOW, pad, won, md, uid, toast, isModalOpen: () => !!MOD,
+window.HubCore = { S, get sb(){ return sb; }, ai, todayLog, logFor, saveLog, streak, sleepStats, moneySummary, livingSummary, cocktail, itemsIn, render, cache, APPS, today, addDays, diffDays, D, DOW, pad, won, md, uid, toast, isModalOpen: () => !!MOD,
   setView(v){ S.view = v; LS.set("view", v); render(); window.scrollTo(0, 0); } };
 function boot(){
   S.booted = !sb; render(); loadBarEngine();

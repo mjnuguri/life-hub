@@ -337,3 +337,4 @@ body.jv-mini .jv{background:radial-gradient(circle at 50% 40%,rgba(0,240,255,.1)
 body.jv-mini .wake-pill{display:none}
 .jv-foot{flex-wrap:wrap;row-gap:8px}
 .jv-vsel input[type=checkbox]{width:15px;height:15px;accent-color:#00F0FF;margin:0}
+.jv-bed{width:100%;display:grid;gap:12px;padding:14px;border-radius:18px;background:linear-gradient(135deg,rgba(139,92,246,.12),rgba(0,240,255,.06));border:1px solid rgba(139,92,246,.35);text-align:left}

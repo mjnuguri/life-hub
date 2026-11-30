@@ -14,7 +14,7 @@ const J = { open: false, mini: false, state: "idle", muted: store.get("muted", f
 const APP_URL = { money: "../moneybook/", bar: "../homebar/", career: "../career-study/", living: "../home-living/", hobby: "../play-hobby/" };
 const APP_NAME = { money: "가계부", bar: "홈바", career: "커리어 앱", living: "홈 앤 리빙", hobby: "플레이 앤 하비", calendar: "캘린더", notes: "인박스", dashboard: "대시보드" };
 const MONEY_DEFAULT_CATS = [["food", "식비"], ["cafe", "카페·간식"], ["trans", "교통"], ["shop", "쇼핑"], ["home", "생활용품"], ["fun", "문화·여가"], ["health", "의료·건강"], ["gift", "경조사·선물"], ["etc", "기타"]].map(([id, name]) => ({ id, name }));
-const HINTS = ["좋은 아침", "우유 사기 할 일에 추가해 줘", "할 일 뭐 남았어?", "오늘 날씨 어때?", "오늘 점심 뭐 먹지?", "오늘 쓸 수 있는 생활비 얼마야?", "방금 편의점에서 4,500원 현대카드로 썼어", "오늘 물 2L 마셨어", "오늘 컨디션 85점이야", "오늘 일정 알려줘", "내일 오후 3시에 강남역 약속 추가해 줘", "냉장고 재료로 야식 추천해 줘", "오늘 마실 하이볼 하나 추천해 줘", "가계부 열어줘"];
+const HINTS = ["좋은 아침", "잘 준비할게", "우유 사기 할 일에 추가해 줘", "할 일 뭐 남았어?", "오늘 날씨 어때?", "오늘 점심 뭐 먹지?", "오늘 쓸 수 있는 생활비 얼마야?", "방금 편의점에서 4,500원 현대카드로 썼어", "오늘 물 2L 마셨어", "오늘 컨디션 85점이야", "오늘 일정 알려줘", "내일 오후 3시에 강남역 약속 추가해 줘", "냉장고 재료로 야식 추천해 줘", "오늘 마실 하이볼 하나 추천해 줘", "가계부 열어줘"];
 const STATUS = { idle: "STANDBY", listening: "LISTENING", thinking: "PROCESSING", speaking: "RESPONDING", error: "ATTENTION" };
 
 // ---------- 화면 ----------
@@ -271,7 +271,7 @@ async function placeCoords(place){
 async function fetchWeather(g){
   const q = `latitude=${g.lat}&longitude=${g.lon}&timezone=Asia%2FSeoul`;
   const [w, a] = await Promise.all([
-    fetch(`https://api.open-meteo.com/v1/forecast?${q}&current=temperature_2m,apparent_temperature,weather_code,relative_humidity_2m,wind_speed_10m&hourly=precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3`).then(x => x.json()),
+    fetch(`https://api.open-meteo.com/v1/forecast?${q}&current=temperature_2m,apparent_temperature,weather_code,relative_humidity_2m,wind_speed_10m&hourly=precipitation_probability,weather_code,temperature_2m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3`).then(x => x.json()),
     fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}&current=pm10,pm2_5`).then(x => x.json()).catch(() => null),
   ]);
   return { g, w, a };
@@ -373,6 +373,43 @@ async function briefingSay(){
   const left = C.todayLog().routines.filter(r => !r.done); if (left.length) parts.push(`남은 루틴은 ${left.map(r => r.name).join(", ")}입니다.`);
   const todos = S.notes.filter(n => n.kind === "todo" && !n.done); if (todos.length) parts.push(`할 일이 ${todos.length}개 있습니다. ${todos.slice(0, 2).map(n => n.body.split("\n")[0].slice(0, 30)).join(", ")}${todos.length > 2 ? " 등" : ""}입니다.`);
   return parts.join(" ");
+}
+// ---- 취침 모드: 남은 루틴 → 내일 첫 일정·근무 → 내일 아침 날씨·옷차림 → 최적 온·습도 → 오늘 밤 환경 기록 ----
+const outfit = t => t <= 0 ? "패딩이나 두꺼운 외투" : t <= 5 ? "두꺼운 코트와 목도리" : t <= 10 ? "코트나 니트" : t <= 16 ? "가벼운 겉옷" : t <= 22 ? "긴팔 정도" : "반팔";
+async function bedtimeSay(){
+  const C = H(), parts = ["오늘 하루 수고 많으셨습니다."], tom = C.addDays(C.today(), 1);
+  const l = C.todayLog(), left = l.routines.filter(r => !r.done);
+  parts.push(left.length ? `아직 ${josa(left.map(r => r.name).join(", "), "이", "가")} 남았습니다.` : `오늘 루틴은 모두 끝냈습니다. ${C.streak()}일 연속입니다.`);
+  const items = C.itemsIn(tom, tom, { ev: true, work: true, fixed: true, career: true });
+  const work = items.find(e => e.tag === "t-work"), first = items.find(e => e.tag !== "t-work" && e.time) || items.find(e => e.tag !== "t-work");
+  if (work) parts.push(`내일은 ${work.title}가 ${work.time ? spokenTime(work.time) : ""}${work.end ? `부터 ${spokenTime(work.end)}까지` : ""} 있습니다.`.replace(" 가 ", "이 "));
+  if (first) parts.push(`${work ? "그리고 " : "내일 "}첫 일정은 ${first.time ? spokenTime(first.time) + " " : ""}${first.title.replace(/^[^\w가-힣]+/u, "")}입니다.`);
+  if (!items.length) parts.push("내일은 등록된 일정이 없습니다.");
+  try {
+    const g = store.get("geo", null) || SEOUL, { w } = await fetchWeather(g), d = w.daily;
+    const k = w.hourly.time.findIndex(t => t === `${tom}T08:00`), mt = k >= 0 ? w.hourly.temperature_2m?.[k] : null;
+    const morning = mt ?? d.temperature_2m_min[1];
+    parts.push(`내일 아침은 ${WMO(k >= 0 ? w.hourly.weather_code[k] : d.weather_code[1])}, 아침 기온 ${degK(morning)}, 낮 최고 ${degK(d.temperature_2m_max[1])}입니다. ${outfit(morning)}을 챙기세요.${d.precipitation_probability_max[1] >= 50 ? ` 비 올 확률이 ${d.precipitation_probability_max[1]}퍼센트라 우산도 챙기세요.` : ""}`.replace(/([가-힣])을 챙기세요/, (m0, c) => (c.charCodeAt(0) - 0xAC00) % 28 ? m0 : `${c}를 챙기세요`));
+  } catch (e) {}
+  const st = C.sleepStats();
+  parts.push(st.temp && st.hum ? `그동안 컨디션이 가장 좋았던 방 온도는 ${st.temp.k}도, 습도는 ${st.hum.k}에서 ${+st.hum.k + 9}퍼센트였습니다. 맞춰 두고 주무세요.` : "아직 수면 기록이 적어서 일반적으로 좋은 방 온도 20에서 22도, 습도 40에서 60퍼센트를 권해 드립니다.");
+  parts.push("아래에 오늘 밤 방 환경을 기록해 두면 내일 아침 컨디션과 함께 분석합니다.");
+  return parts.join(" ");
+}
+function bedtimeForm(){
+  const C = H(), st = C.sleepStats(), nl = C.logFor(C.addDays(C.today(), 1)), today = C.todayLog();
+  const t = nl.room_temp ?? today.room_temp ?? (st.temp ? +st.temp.k : 22), hm = nl.humidity ?? today.humidity ?? (st.hum ? +st.hum.k + 5 : 50);
+  J.bed = { room_temp: t, humidity: hm, alcohol: !!nl.alcohol, caffeine: !!nl.caffeine };
+  const sl = (k, label, v, mn, mx, step, unit) => `<div class="slider"><div class="row"><span class="label">${label}</span><output id="jb-${k}-o">${Number(v).toFixed(unit === "°C" ? 1 : 0)}${unit}</output></div><input type="range" data-jvbed="${k}" min="${mn}" max="${mx}" step="${step}" value="${v}" style="--fill:${((v - mn) / (mx - mn) * 100).toFixed(1)}%"></div>`;
+  return `<div class="jv-bed"><div class="hud">TONIGHT · 내일 아침 기록에 저장</div>${sl("room_temp", "방 온도", t, 15, 32, 0.5, "°C")}${sl("humidity", "습도", hm, 20, 90, 5, "%")}
+    <div class="tog"><button data-jvbedtog="alcohol" aria-pressed="${J.bed.alcohol}">🍺 오늘 음주</button><button data-jvbedtog="caffeine" aria-pressed="${J.bed.caffeine}">☕ 오후 카페인</button></div>
+    <button class="btn primary" data-jv="bedsave">🌙 기록하고 잘게요</button></div>`;
+}
+function saveBedtime(){
+  const C = H(), day = C.addDays(C.today(), 1), l = C.logFor(day);
+  Object.assign(l, J.bed); C.saveLog(day); C.render();
+  const msg = "내일 아침 기록에 저장했습니다. 편안한 밤 되세요.";
+  $j("#jv-acts").innerHTML = ""; typeOut($j("#jv-ai"), msg); speak(msg).then(() => { J.viaWake = J.bedWake; armAutoClose(4000); });
 }
 // 하루 첫 호출(명령 없이 열었을 때)에는 자동으로 브리핑부터
 const shouldBrief = () => store.get("autoBrief", true) && store.get("briefDay", "") !== H()?.today() && H()?.S.user;
@@ -500,6 +537,7 @@ async function run(intent, p, reply){
       const ts = S.notes.filter(n => n.kind === "todo" && !n.done);
       return { say: ts.length ? `남은 할 일은 ${ts.length}개입니다. ${ts.slice(0, 5).map(n => n.body.split("\n")[0].slice(0, 30)).join(", ")}${ts.length > 5 ? " 등" : ""}입니다.` : "남은 할 일이 없습니다.", acts: openBtn("notes", "인박스 보기") };
     }
+    case "bedtime": J.bedWake = J.viaWake; J.viaWake = false; return { say: await bedtimeSay(), acts: bedtimeForm() }; // 기록 창이 떠 있는 동안 자동으로 닫히지 않게
     case "briefing": store.set("briefDay", C.today()); return { say: await briefingSay(), acts: openBtn("calendar", "캘린더") + openBtn("notes", "할 일") };
     default: return { say: reply || "죄송합니다, 다시 말씀해 주세요." };
   }
@@ -520,10 +558,13 @@ document.addEventListener("click", async e => {
     case "close": closeJarvis(); break;
     case "dash": closeJarvis(); break;
     case "mic": listen(); break;
+    case "bedsave": saveBedtime(); break;
     case "geo": store.set("geo", null); wxCache = null; { const g = await myCoords(); b.remove(); if (g === SEOUL) typeOut($j("#jv-ai"), "위치 권한이 없어 서울 기준으로 알려드립니다. 브라우저 설정에서 위치를 허용해 주세요."); else handle("오늘 날씨 알려줘"); } break;
     case "undo": if (J.undo) { const u = J.undo; J.undo = null; await u(); b.remove(); typeOut($j("#jv-ai"), "방금 실행한 작업을 취소했습니다."); speak("취소했습니다."); } break;
   }
 });
+document.addEventListener("input", e => { const k = e.target.dataset && e.target.dataset.jvbed; if (!k || !J.bed) return; const v = Number(e.target.value); J.bed[k] = v; const [mn, mx] = k === "room_temp" ? [15, 32] : [20, 90]; e.target.style.setProperty("--fill", ((v - mn) / (mx - mn) * 100).toFixed(1) + "%"); const o = $j(`#jb-${k}-o`); if (o) o.textContent = k === "room_temp" ? v.toFixed(1) + "°C" : v + "%"; });
+document.addEventListener("click", e => { const b = e.target.closest("[data-jvbedtog]"); if (!b || !J.bed) return; const k = b.dataset.jvbedtog; J.bed[k] = !J.bed[k]; b.setAttribute("aria-pressed", String(J.bed[k])); });
 document.addEventListener("change", e => { if (e.target.id === "jv-brief") store.set("autoBrief", e.target.checked); });
 document.addEventListener("pointerdown", e => { if (e.target.id === "jv-voice") pickVoice(); });
 document.addEventListener("change", e => {
