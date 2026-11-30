@@ -745,9 +745,11 @@ document.addEventListener("click", e => {
   if (W.on && (W.needTap || !W.alive)) { W.needTap = false; W.err = ""; W.fails = 0; stopWake(); startWake(); return; } // 누른 순간에 바로 시작(아이패드)
   toggleWake();
 });
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") resumeWake(); else stopWake(); });
-window.addEventListener("hub:login", () => { wakePill(); resumeWake(); });
-setTimeout(() => { wakePill(); resumeWake(); }, 600);
+// 아이폰·아이패드는 마이크를 켤 때마다 '마이크 접근' 허용 창을 띄워요 → 앱을 열거나 돌아올 때 저절로 켜지 않고, 알약을 눌렀을 때만 켜요
+const autoWake = () => { if (IOS && W.on) { stopWake(); needTap(); } else resumeWake(); };
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") autoWake(); else stopWake(); });
+window.addEventListener("hub:login", () => { wakePill(); autoWake(); });
+setTimeout(() => { wakePill(); autoWake(); }, 600);
 
 window.Echo = window.Jarvis = { open: openJarvis, close: closeJarvis, toggleWake };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fromUrl); else fromUrl();
