@@ -320,7 +320,7 @@ async function loadMarket(force){
 }
 function spark(a, up){
   if (!a || a.length < 2) return "";
-  const lo = Math.min(...a), hi = Math.max(...a), W = 64, Hh = 18, k = hi - lo || 1;
+  const lo = Math.min(...a), hi = Math.max(...a), W = 110, Hh = 24, k = hi - lo || 1;
   return `<svg class="spark" viewBox="0 0 ${W} ${Hh}" aria-hidden="true"><polyline fill="none" stroke="${up ? "var(--red)" : "#5B9BFF"}" stroke-width="1.5" points="${a.map((v, i) => `${(i / (a.length - 1) * W).toFixed(1)},${(Hh - 1 - (v - lo) / k * (Hh - 2)).toFixed(1)}`).join(" ")}"/></svg>`;
 }
 function mkRow(sym, label){
@@ -339,7 +339,7 @@ function marketWidget(){
     ${MK.err && !MK.at ? `<span class="note">${esc(MK.err)}</span>` : ""}
     ${MK_BASE.map(([s, l]) => mkRow(s, l)).join("")}
     ${w.length ? `<div class="mk-sep"></div>${w.map(s => mkRow(s, (MK.q[s] && !MK.q[s].error ? MK.q[s].name : s).slice(0, 14))).join("")}` : ""}
-    <div class="row spread" style="margin-top:2px"><span class="note" style="font-size:11px">15~20분 지연 · 정보용</span><button class="mk-edit" data-act="mkEdit" title="관심 종목 편집">＋ 관심 종목</button></div></div>`;
+    <div class="row spread mk-foot"><span class="note" style="font-size:11px">15~20분 지연 · 정보용</span><button class="mk-edit" data-act="mkEdit" title="관심 종목 편집">＋ 관심 종목</button></div></div>`;
 }
 // 돈 금액: 평소엔 ••• 로 가리고, 마우스를 올리면 보여요 (손님 모드에선 계속 가림)
 const amt = (n, short) => { const t = short ? man(n) + "원" : won(n); return `<span class="amt"><span class="real">${t}</span><span class="mask" aria-hidden="true">${t.replace(/[0-9]/g, "•").replace(/만/g, "•")}</span></span>`; };
