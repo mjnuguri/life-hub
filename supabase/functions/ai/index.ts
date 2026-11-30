@@ -554,8 +554,8 @@ async function tts(body: any) {
   if (!text) return json({ error: "읽을 내용이 없어요" }, 400);
   const voice = /^ko-KR-[A-Za-z]+Neural$/.test(String(body.voice || "")) ? String(body.voice) : (Deno.env.get("AZURE_TTS_VOICE") || "ko-KR-InJoonNeural");
   const x = (v: string) => v.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" }[c] as string));
-  // 차분한 자비스 톤: 조금 느리고 낮게
-  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="ko-KR"><voice name="${voice}"><prosody rate="-4%" pitch="-6%">${x(text)}</prosody></voice></speak>`;
+  // 차분한 자비스 톤: 살짝 빠르고 낮게
+  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="ko-KR"><voice name="${voice}"><prosody rate="+8%" pitch="-6%">${x(text)}</prosody></voice></speak>`;
   const res = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
     method: "POST",
     headers: { "Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3", "User-Agent": "life-hub-jarvis" },

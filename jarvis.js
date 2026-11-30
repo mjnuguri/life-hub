@@ -169,7 +169,7 @@ function browserSpeak(text, res){
   if (!TTS) { setState("idle"); res(); return; }
   TTS.cancel();
   const u = new SpeechSynthesisUtterance(text.replace(/[•·]/g, ", "));
-  u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = deep ? .95 : 1.0; u.pitch = deep ? .5 : isMale(voice) ? .92 : .78; u.volume = 1;
+  u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = deep ? 1.03 : 1.08; u.pitch = deep ? .5 : isMale(voice) ? .92 : .78; u.volume = 1;
   u.onstart = () => setState("speaking");
   u.onboundary = () => { J.pulse = .5; };
   u.onend = u.onerror = () => { if (J.state === "speaking") setState("idle"); res(); };
