@@ -339,6 +339,9 @@ function checkMkAlerts(){
     if (h >= 8 && h < 22 && window.Echo && window.Echo.say) window.Echo.say(`가격 알림이에요. ${msg}`); // 밤에는 말하지 않아요
   });
 }
+// 한국 종목 이름: Pulse의 상장 종목 목록을 같이 써요
+const KRXN = new Map(); let krxLoaded = false;
+function krxName(s){ const c = (String(s).match(/^(\d{6})(\.(KS|KQ))?$/) || [])[1]; if (!c) return null; if (!krxLoaded) { krxLoaded = true; fetch("../market/krx.json").then(r => r.json()).then(L => { L.forEach(([k, n]) => KRXN.set(k, n)); const el = document.getElementById("mkt"); if (el) el.outerHTML = marketWidget(); }).catch(() => {}); } return KRXN.get(c) || null; }
 function spark(a, up){
   if (!a || a.length < 2) return "";
   const lo = Math.min(...a), hi = Math.max(...a), W = 110, Hh = 24, k = hi - lo || 1;
@@ -359,7 +362,7 @@ function marketWidget(){
   return `<div class="glass wd glow mkt" id="mkt" style="--g:#FF5A7A"><div class="wh"><a href="../market/" style="color:inherit;text-decoration:none"><b>📈 Pulse</b></a><span class="hud">${t ? `${pad(t.getHours())}:${pad(t.getMinutes())} 기준` : "DELAYED"}</span></div>
     ${MK.err && !MK.at ? `<span class="note">${esc(MK.err)}</span>` : ""}
     ${MK_BASE.map(([s, l]) => mkRow(s, l)).join("")}
-    ${w.length ? `<div class="mk-sep"></div>${w.map(s => mkRow(s, (MK.q[s] && !MK.q[s].error ? MK.q[s].name : s).slice(0, 14))).join("")}` : ""}
+    ${w.length ? `<div class="mk-sep"></div>${w.map(s => mkRow(s, (krxName(s) || (MK.q[s] && !MK.q[s].error ? MK.q[s].name : s)).slice(0, 14))).join("")}` : ""}
     <div class="row spread mk-foot"><span class="note" style="font-size:11px">15~20분 지연 · 정보용</span><button class="mk-edit" data-act="mkEdit" title="관심 종목 편집">＋ 관심 종목</button></div></div>`;
 }
 // 돈 금액: 평소엔 ••• 로 가리고, 마우스를 올리면 보여요 (손님 모드에선 계속 가림)
