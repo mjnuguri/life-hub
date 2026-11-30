@@ -241,7 +241,9 @@ if (!ON) {
   };
   ["mousemove", "pointerdown", "click", "keydown", "wheel", "touchstart"].forEach(t => window.addEventListener(t, hide, { capture: true, passive: t === "mousemove" || t === "wheel" || t === "touchstart" }));
   setInterval(() => { if (!cur && isLate() && Date.now() - last > IDLE && document.visibilityState === "visible") show(); if (cur && !isLate()) hide(); }, 30e3);
-  window.NightCurtain = { show, hide }; // 시험용
+  // Control + Option + N: 시간과 상관없이 바로 덮기 (잠들기 전·시험용)
+  window.addEventListener("keydown", e => { if (e.ctrlKey && e.altKey && (e.code === "KeyN")) { e.preventDefault(); setTimeout(show, 300); } });
+  window.NightCurtain = { show, hide };
 }
 window.Standby = { on: ON, html, after(){ shift(); if (night()) stars(); } };
 })();
