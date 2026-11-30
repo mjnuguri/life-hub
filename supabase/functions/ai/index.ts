@@ -692,8 +692,14 @@ async function quote(sym: string, range = "1d", full = false): Promise<any> {
   MK_CACHE.set(ck, { at: Date.now(), v });
   return v;
 }
+// 6자리 한국 코드: 코스피(.KS)·코스닥(.KQ)을 둘 다 보고, 최근에 거래된 쪽을 써요
+// (Yahoo가 다른 시장 코드로 오래된 기록을 남겨 두는 경우가 있어서 — 예: 456010.KS는 2024년 7월 값)
 async function resolve(s: string, range: string, full: boolean) {
-  if (/^\d{6}$/.test(s)) return (await quote(s + ".KS", range, full)) || (await quote(s + ".KQ", range, full));
+  if (/^\d{6}$/.test(s)) {
+    const [ks, kq] = await Promise.all([quote(s + ".KS", range, full).catch(() => null), quote(s + ".KQ", range, full).catch(() => null)]);
+    if (ks && kq) return (kq.time || 0) > (ks.time || 0) ? kq : ks;
+    return ks || kq;
+  }
   return await quote(s, range, full);
 }
 async function market(body: { symbols?: string[]; range?: string; full?: boolean; q?: string; op?: string }) {
