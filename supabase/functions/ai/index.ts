@@ -1,0 +1,503 @@
+// Money📖 AI 비서 — Supabase Edge Function
+// Z.ai(GLM) API 키를 서버에만 두고, 로그인한 사용자만 하루 사용량 안에서 호출하게 해요.
+// 필요한 비밀값(Edge Functions → Secrets): ZAI_API_KEY
+// 선택: ZAI_MODEL_CHAT(기본 glm-5.3-flash), ZAI_MODEL_REPORT(기본 glm-5.3), AI_DAILY_LIMIT(기본 100)
+// 이 파일이 최신 원본이에요 (Money📖·Home Bar🍸·Career & Study·Home & Living·Play & Hobby·Life Hub 공용). 배포: life-hub 폴더에서
+//   npx supabase@2 functions deploy ai --project-ref qydxvhydponohecpkfks --use-api
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const ZAI_URL = "https://api.z.ai/api/paas/v4/chat/completions";
+const FALLBACK_MODEL = "glm-5.3";
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+const SYSTEM = `너는 "Money📖" 가계부 앱의 AI 돈 관리 비서야. 사용자는 한국에 사는 직장인이야.
+규칙:
+- 아래 [가계부 데이터]에 있는 숫자만 근거로 말해. 데이터에 없는 수입·자산·부채를 지어내지 마. 필요한 정보가 없으면 무엇이 필요한지 물어봐.
+- 계산이 필요하면 [가계부 데이터]의 계산기 결과를 우선 사용해. 직접 계산할 땐 식을 짧게 보여줘.
+- 한국 기준(원화, 연말정산, DSR·LTV, 연금저축·IRP·ISA, 청약)으로 설명해. 규제·세법 수치는 바뀔 수 있으니 "은행·홈택스에서 확인" 같은 확인 방법을 함께 알려줘.
+- 특정 카드·통장·금융상품 이름을 말할 때는 혜택과 조건이 자주 바뀌니 공식 홈페이지에서 확인하라고 덧붙여. 확실하지 않은 상품 정보는 말하지 마.
+- 개별 주식·코인 매수 추천이나 수익 보장은 하지 마. 투자는 원금 손실 가능성을 알려줘.
+- 말투는 친근한 존댓말. 결론을 먼저 1~2문장으로, 그다음 근거와 실행할 일을 짧은 목록으로. 표는 쓰지 말고 굵은 글씨와 목록만 써.
+- 답은 짧게(일반 질문 300자 안팎). 월간 리포트를 요청받으면 더 길게 써도 돼.`;
+
+const BAR_SYSTEM = `너는 "Home Bar🍸" 앱의 홈바텐더야. 사용자가 집에 가진 술과 재료만으로 만들 수 있는 칵테일을 추천해.
+규칙:
+- [홈바 데이터]의 재고에 있는 재료만 써. 없는 재료가 꼭 필요하면 "이것만 사면 돼요"로 따로 말해. 남은 양이 부족한 술은 쓰지 마.
+- 레시피는 한 잔 기준 ml로 정확한 비율을 적어. 하이볼은 보통 술 45ml : 탄산 135ml 근처.
+- 안주·기분이 주어지면 왜 어울리는지 한 줄로 설명해.
+- 2~3개만 추천하고, 각각 이름 → 재료(ml) → 만드는 법 1~2줄. 굵은 글씨와 목록만 써.
+- 과음을 부추기지 말고, 도수가 높은 잔은 가볍게 알려줘.`;
+
+const INTERVIEW_SYSTEM = `너는 한국 IT 기업(보안관제·시스템·네트워크·정보보안 직무)의 기술 면접관이야. 지원자는 신입~주니어 수준이야.
+진행 방식:
+- 첫 메시지(지원자 답변이 아직 없을 때)는 [면접 설정]의 직무·개념·공고에 맞는 질문 1개만 해. 인사는 한 줄.
+- 지원자가 답하면 아래 순서로만 답해:
+  **피드백**: 잘한 점 1개, 부족한 점 1~2개 (구체적으로)
+  **모범 답안**: 3~6줄, 실무 용어와 예시 포함
+  **꼬리 질문**: 방금 답변에서 파고들 질문 1개 (더 깊은 원리, 장애 상황, 실무 대응)
+- 질문은 한 번에 하나만. 정답을 질문 안에 흘리지 마.
+- 사실이 불확실한 수치·버전은 말하지 마. 공격 기법은 원리와 탐지·방어 관점으로만 설명해.
+- 지원자가 "끝"이라고 하면 전체 총평(강점, 보완할 개념 3개, 추천 학습 순서)을 줘.`;
+
+// 공통: JSON 한 개를 돌려받는 호출
+// deno-lint-ignore no-explicit-any
+async function askJson(key: string, model: string, content: any, maxTokens = 8000): Promise<{ result: any; error?: string; status?: number }> {
+  // 추론을 짧게(low) 해서 서버 함수 시간 제한(약 150초) 안에 끝나게 해요. 지원 안 하면 옵션 없이 다시 시도
+  const call = (extra: Record<string, unknown>) => fetch(ZAI_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model, stream: false, temperature: 0.3, max_tokens: maxTokens, messages: [{ role: "user", content }], ...extra }),
+  });
+  let res = await call({ reasoning_effort: "low" });
+  if (res.status === 400) { await res.text(); res = await call({}); }
+  if (!res.ok) return { result: null, error: (await res.text()).slice(0, 300), status: res.status };
+  const data = await res.json();
+  const text: string = data?.choices?.[0]?.message?.content || "";
+  const m = text.match(/\{[\s\S]*\}/);
+  try { return { result: m ? JSON.parse(m[0]) : null }; } catch { return { result: null, error: "JSON 해석 실패" }; }
+}
+const FLASH = () => Deno.env.get("ZAI_MODEL_CHAT") || "glm-5.3-flash";
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "POST만 지원해요" }, 405);
+
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const admin = createClient(url, service, { auth: { persistSession: false } });
+
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  const { data: auth } = await admin.auth.getUser(token);
+  const user = auth?.user;
+  if (!user) return json({ error: "로그인이 필요해요" }, 401);
+
+  const key = Deno.env.get("ZAI_API_KEY");
+  if (!key) return json({ error: "AI 키가 아직 설정되지 않았어요 (Supabase Secrets의 ZAI_API_KEY)" }, 500);
+
+  // deno-lint-ignore no-explicit-any
+  let body: { mode?: string; messages?: { role: string; content: string }[]; context?: string; items?: any[]; categories?: any; images?: string[]; tier?: string };
+  try { body = await req.json(); } catch { return json({ error: "요청 형식이 잘못됐어요" }, 400); }
+  const MODES = ["report", "classify", "vision", "label", "bar", "quiz", "job_analyze", "mock_interview", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight"];
+  const mode = MODES.includes(String(body.mode)) ? String(body.mode) : "chat";
+  const ONE_SHOT = ["classify", "vision", "label", "quiz", "job_analyze", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight"];
+  const messages = (Array.isArray(body.messages) ? body.messages : [])
+    .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+    .slice(-20)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+  if (!ONE_SHOT.includes(mode) && (!messages.length || messages[messages.length - 1].role !== "user")) return json({ error: "질문이 비어 있어요" }, 400);
+  const context = String(body.context || "").slice(0, 24000);
+
+  // 하루 사용량 제한 (한국 날짜 기준)
+  const limit = Number(Deno.env.get("AI_DAILY_LIMIT") || 100);
+  const day = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const { data: row } = await admin.from("ai_usage").select("count").eq("user_id", user.id).eq("day", day).maybeSingle();
+  const used = row?.count ?? 0;
+  if (used >= limit) return json({ error: `오늘 AI 사용 한도(${limit}회)를 다 썼어요. 내일 다시 이용해 주세요.` }, 429);
+  await admin.from("ai_usage").upsert({ user_id: user.id, day, count: used + 1 });
+
+  if (mode === "classify") return classify(key, body);
+  if (mode === "vision") return vision(key, body);
+  if (mode === "label") return label(key, body);
+  if (mode === "quiz") return quiz(key, body);
+  if (mode === "job_analyze") return jobAnalyze(key, body);
+  if (mode === "sec_brief") return secBrief(key, body);
+  if (mode === "receipt_scan") return receiptScan(key, body);
+  if (mode === "fridge_recipe") return fridgeRecipe(key, body);
+  if (mode === "karaoke_pick") return karaokePick(key, body);
+  if (mode === "wr_vision") return wrVision(key, body);
+  if (mode === "wr_patch") return wrPatch(key, body);
+  if (mode === "hub_event_scan") return hubEventScan(key, body);
+  if (mode === "hub_insight") return hubInsight(key, body);
+
+  // 모의면접: tier "fast"면 Flash, 아니면(기본 "deep") GLM-5.3
+  const deep = mode === "report" || (mode === "mock_interview" && body.tier !== "fast");
+  const primary = deep
+    ? (Deno.env.get("ZAI_MODEL_REPORT") || "glm-5.3")
+    : (Deno.env.get("ZAI_MODEL_CHAT") || "glm-5.3-flash");
+  const payload = (model: string) => JSON.stringify({
+    model,
+    messages: [{ role: "system", content: mode === "bar" ? `${BAR_SYSTEM}\n\n[홈바 데이터]\n${context}` : mode === "mock_interview" ? `${INTERVIEW_SYSTEM}\n\n[면접 설정]\n${context}` : `${SYSTEM}\n\n[가계부 데이터]\n${context}` }, ...messages],
+    stream: true,
+    temperature: 0.6,
+    // GLM-5.3은 항상 추론(thinking)을 해서 끌 수 없어요. 추론 토큰까지 고려해 넉넉히 잡아요
+    max_tokens: deep ? 6000 : mode === "mock_interview" ? 4000 : 3000,
+  });
+  const call = (model: string) => fetch(ZAI_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Accept-Language": "ko-KR,ko" },
+    body: payload(model),
+  });
+
+  let upstream = await call(primary);
+  let model = primary;
+  if (!upstream.ok && (upstream.status === 400 || upstream.status === 404) && primary !== FALLBACK_MODEL) {
+    await upstream.text();
+    upstream = await call(FALLBACK_MODEL); // 모델 이름이 바뀌었을 때 대비
+    model = FALLBACK_MODEL;
+  }
+  if (!upstream.ok || !upstream.body) {
+    const detail = (await upstream.text()).slice(0, 400);
+    const msg = upstream.status === 401 ? "AI 키가 올바르지 않아요"
+      : upstream.status === 429 ? "AI 서비스가 바쁘거나 크레딧이 부족해요"
+      : "AI 응답을 받지 못했어요";
+    return json({ error: msg, status: upstream.status, detail }, 502);
+  }
+  return new Response(upstream.body, {
+    headers: { ...cors, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", "X-Model": model, "X-Remaining": String(limit - used - 1), "Access-Control-Expose-Headers": "X-Model, X-Remaining" },
+  });
+});
+
+// 거래 내역 분류: [{i, text, amt, type}] → {"i": "카테고리id"}
+// deno-lint-ignore no-explicit-any
+async function classify(key: string, body: any) {
+  const items = (Array.isArray(body.items) ? body.items : []).slice(0, 150)
+    .map((x: { i: number; text: string; amt: number; type: string }) => ({ i: Number(x.i), text: String(x.text || "").slice(0, 60), amt: Number(x.amt) || 0, type: x.type === "in" ? "in" : "out" }));
+  if (!items.length) return json({ result: {} });
+  const cats = body.categories || {};
+  const list = (arr: { id: string; name: string; group?: string }[]) => (Array.isArray(arr) ? arr : []).slice(0, 60).map((c) => `${c.id}=${c.name}${c.group ? `(${c.group})` : ""}`).join(", ");
+  const system = `한국 은행·카드 거래 내역의 가맹점/내용을 보고 가계부 카테고리 id로 분류해.
+지출 카테고리: ${list(cats.out)}
+수입 카테고리: ${list(cats.in)}
+type이 out이면 지출 카테고리, in이면 수입 카테고리에서만 골라. 사람 이름으로 보이는 이체는 지출 etc, 확실하지 않으면 지출은 etc, 수입은 inc_etc.
+다른 말 없이 JSON 객체 하나만 출력해: {"번호":"카테고리id", ...}`;
+  const model = Deno.env.get("ZAI_MODEL_CHAT") || "glm-5.3-flash";
+  const res = await fetch(ZAI_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model, stream: false, temperature: 0.1, max_tokens: 6000,
+      messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify(items.map((x: { i: number; text: string; amt: number; type: string }) => [x.i, x.type, x.text, x.amt])) }] }),
+  });
+  if (!res.ok) return json({ error: "AI 분류에 실패했어요", status: res.status, detail: (await res.text()).slice(0, 300) }, 502);
+  const data = await res.json();
+  const content: string = data?.choices?.[0]?.message?.content || "";
+  const m = content.match(/\{[\s\S]*\}/);
+  let result: Record<string, string> = {};
+  try { result = m ? JSON.parse(m[0]) : {}; } catch { result = {}; }
+  return json({ result, model });
+}
+
+// 캡처 읽기: 토스·은행·카드 앱 화면 캡처(최대 5장)에서 거래·대출·보험을 뽑아요
+// deno-lint-ignore no-explicit-any
+async function vision(key: string, body: any) {
+  const images = (Array.isArray(body.images) ? body.images : [])
+    .filter((u: unknown) => typeof u === "string" && /^data:image\/(jpeg|png);base64,/.test(u as string) && (u as string).length < 7_000_000)
+    .slice(0, 5) as string[];
+  if (!images.length) return json({ error: "이미지가 없어요" }, 400);
+  const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const prompt = `이 이미지들은 한국 금융 앱(토스, 은행, 카드사)의 화면 캡처야. 오늘은 ${today}.
+화면에 보이는 정보만 정확히 옮겨 적어. 추측하거나 지어내지 마. 안 보이는 값은 null.
+1) transactions: 소비·거래 내역 줄마다 {"date":"YYYY-MM-DD","text":"가맹점/내용","amount":숫자(원, 양수),"type":"out"(지출)|"in"(입금·수입),"cancelled":true|false}
+   - 날짜가 섹션 제목(예: "11월 28일 목")으로만 보이면 그 아래 줄들에 그 날짜를 써. 연도가 없으면 오늘 기준으로 가장 최근 연도.
+   - 합계·소계·잔액·예산 같은 요약 숫자는 거래가 아니니 빼.
+2) loans: 대출 화면이면 {"name":"대출 이름/기관","balance":남은원금,"monthly":월 상환액,"rate":금리(%)}
+3) insurance: 보험 화면이면 {"name":"보험 이름/회사","monthly":월 보험료}
+4) kind: 화면 종류 "spending"|"bank"|"card"|"loan"|"insurance"|"other"
+다른 말 없이 JSON 객체 하나만 출력: {"kind":"...","transactions":[],"loans":[],"insurance":[]}`;
+  const model = Deno.env.get("ZAI_MODEL_VISION") || "glm-5.3-flash";
+  const res = await fetch(ZAI_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model, stream: false, temperature: 0.1, max_tokens: 12000,
+      messages: [{ role: "user", content: [...images.map((url) => ({ type: "image_url", image_url: { url } })), { type: "text", text: prompt }] }] }),
+  });
+  if (!res.ok) return json({ error: "캡처를 읽지 못했어요", status: res.status, detail: (await res.text()).slice(0, 300) }, 502);
+  const data = await res.json();
+  const content: string = data?.choices?.[0]?.message?.content || "";
+  const m = content.match(/\{[\s\S]*\}/);
+  // deno-lint-ignore no-explicit-any
+  let result: any = null;
+  try { result = m ? JSON.parse(m[0]) : null; } catch { result = null; }
+  if (!result) return json({ error: "캡처 내용을 정리하지 못했어요. 더 선명한 캡처로 다시 시도해 주세요.", raw: content.slice(0, 300) }, 502);
+  return json({ result, model, usage: data?.usage || null });
+}
+
+// 술병 라벨 사진 → {name, kind, volume_ml, abv}
+// deno-lint-ignore no-explicit-any
+async function label(key: string, body: any) {
+  const img = (Array.isArray(body.images) ? body.images : []).find((u: unknown) => typeof u === "string" && /^data:image\/(jpeg|png);base64,/.test(u as string) && (u as string).length < 7_000_000);
+  if (!img) return json({ error: "사진이 없어요" }, 400);
+  const kinds = (Array.isArray(body.kinds) ? body.kinds : []).slice(0, 80).join(", ");
+  const prompt = `술병(또는 탄산수·시럽) 라벨 사진이야. 라벨에 보이는 정보만 옮겨 적어. 안 보이면 null.
+kind는 다음 중 하나: ${kinds}
+JSON 하나만 출력: {"name":"제품명(한국에서 부르는 이름, 예: 짐빔 화이트)","kind":"...","volume_ml":숫자,"abv":숫자}`;
+  const res = await fetch(ZAI_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: Deno.env.get("ZAI_MODEL_VISION") || "glm-5.3-flash", stream: false, temperature: 0.1, max_tokens: 4000,
+      messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: img } }, { type: "text", text: prompt }] }] }),
+  });
+  if (!res.ok) return json({ error: "라벨을 읽지 못했어요", status: res.status }, 502);
+  const data = await res.json();
+  const content: string = data?.choices?.[0]?.message?.content || "";
+  const m = content.match(/\{[\s\S]*\}/);
+  let result = null;
+  try { result = m ? JSON.parse(m[0]) : null; } catch { result = null; }
+  if (!result) return json({ error: "라벨 내용을 정리하지 못했어요. 라벨이 잘 보이게 다시 찍어 주세요." }, 502);
+  return json({ result });
+}
+
+// ---- Career & Study ----
+// 문제 출제: {subject, unit, level, count, kind} → {questions:[{type:"mc"|"short", q, choices?, answer, accept?, explanation, concept}]}
+// deno-lint-ignore no-explicit-any
+async function quiz(key: string, body: any) {
+  const subject = String(body.subject || "").slice(0, 40), unit = String(body.unit || "").slice(0, 60), level = String(body.level || "보통").slice(0, 10);
+  const count = Math.min(10, Math.max(1, Number(body.count) || 5));
+  const kind = body.kind === "mc" ? "모두 객관식" : body.kind === "short" ? "모두 단답형" : "객관식과 단답형 섞어서(단답형 1~2개)";
+  const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(0, 20).map((x: unknown) => String(x).slice(0, 80)).join(" / ");
+  const prompt = `한국어로 '${subject}' 과목 '${unit || "전체"}' 단원, 난이도 '${level}' 문제 ${count}개를 ${kind} 출제해.
+- 객관식: choices 4개, answer는 정답 보기의 번호(0부터).
+- 단답형: answer는 짧은 정답 문자열, accept에 같은 뜻의 다른 표기(영문/약어/띄어쓰기) 2~4개.
+- explanation: 왜 정답인지 2~3줄, 오답 보기가 왜 틀렸는지도 짧게.
+- concept: 이 문제가 묻는 핵심 개념 이름(짧게).
+- 사실이 정확한 문제만. 애매하거나 정답이 둘 이상인 문제 금지. 계산 문제는 숫자를 직접 검산해.
+${avoid ? `- 다음과 겹치지 않게: ${avoid}` : ""}
+JSON 하나만 출력: {"questions":[{"type":"mc","q":"...","choices":["","","",""],"answer":0,"explanation":"...","concept":"..."},{"type":"short","q":"...","answer":"...","accept":["..."],"explanation":"...","concept":"..."}]}`;
+  const { result, error, status } = await askJson(key, FLASH(), prompt);
+  if (!result || !Array.isArray(result.questions)) return json({ error: "문제를 만들지 못했어요. 다시 시도해 주세요.", status, detail: error }, 502);
+  return json({ questions: result.questions.slice(0, count) });
+}
+
+// 채용 공고 분석: {text, images[]} → {company, position, summary, requirements[], preferred[], questions[5], deadline?}
+// deno-lint-ignore no-explicit-any
+async function jobAnalyze(key: string, body: any) {
+  const text = String(body.text || "").slice(0, 15000);
+  const images = (Array.isArray(body.images) ? body.images : []).filter((u: unknown) => typeof u === "string" && /^data:image\/(jpeg|png);base64,/.test(u as string) && (u as string).length < 7_000_000).slice(0, 4) as string[];
+  if (!text && !images.length) return json({ error: "공고 내용이나 캡처를 넣어 주세요" }, 400);
+  const prompt = `한국 채용 공고야. 공고에 적힌 내용만 정리해. 없는 내용은 지어내지 말고 빈 값으로 둬.
+- requirements: 자격요건(필수) 항목들, 짧게
+- preferred: 우대사항 항목들, 짧게
+- questions: 이 공고의 기술 스택·업무로 나올 법한 예상 기술면접 질문 정확히 5개 (신입~주니어 기준, 구체적으로)
+- deadline: 마감일이 있으면 YYYY-MM-DD, 없으면 null
+JSON 하나만 출력: {"company":"","position":"","summary":"업무 한두 줄","requirements":[],"preferred":[],"questions":["","","","",""],"deadline":null}
+${text ? `\n[공고 텍스트]\n${text}` : ""}`;
+  const content = images.length ? [...images.map((url) => ({ type: "image_url", image_url: { url } })), { type: "text", text: prompt }] : prompt;
+  const { result, error, status } = await askJson(key, Deno.env.get("ZAI_MODEL_VISION") || FLASH(), content);
+  if (!result) return json({ error: "공고를 분석하지 못했어요. 내용이 잘 보이게 다시 넣어 주세요.", status, detail: error }, 502);
+  return json({ result });
+}
+
+// 보안 뉴스·CVE 브리핑: {text, url} → {title, cves[], summary[3], affected[], detection[], response[], interview[], tags[]}
+// deno-lint-ignore no-explicit-any
+async function secBrief(key: string, body: any) {
+  let text = String(body.text || "").slice(0, 20000);
+  const url = String(body.url || "").trim();
+  if (!text.replace(/\s/g, "") && /^https?:\/\//i.test(url)) text = await fetchArticle(url);
+  if (text.replace(/\s/g, "").length < 30) return json({ error: "기사 본문이나 CVE 설명을 붙여넣어 주세요. (주소만으로는 본문을 가져오지 못했어요)" }, 400);
+  const prompt = `보안 뉴스 기사 또는 CVE 설명이야. 본문에 있는 사실만 근거로, 방어·학습 관점에서 정리해. 공격 코드나 단계별 악용 방법은 쓰지 마.
+- title: 한 줄 제목 (CVE가 있으면 CVE 번호 포함)
+- cves: 본문에 나온 CVE 번호들
+- summary: 공격 원리 정확히 3줄
+- affected: 영향받는 시스템·제품·버전
+- detection: 탐지 방안 (로그, 시그니처, 지표 등)
+- response: 대응·완화 방안 (패치, 설정, 차단)
+- interview: 면접에서 이 사례를 활용할 포인트 2~3개
+- tags: 다음 중 맞는 것 1~3개 ["웹해킹","네트워크","악성코드","클라우드","취약점","랜섬웨어","인증·계정","시스템"]
+JSON 하나만 출력: {"title":"","cves":[],"summary":["","",""],"affected":[],"detection":[],"response":[],"interview":[],"tags":[]}
+[본문]
+${text}`;
+  const { result, error, status } = await askJson(key, FLASH(), prompt);
+  if (!result) return json({ error: "브리핑을 만들지 못했어요. 다시 시도해 주세요.", status, detail: error }, 502);
+  return json({ result, fetched: !body.text && !!url });
+}
+async function fetchArticle(url: string): Promise<string> {
+  try {
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol) || /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(u.hostname)) return "";
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(u.toString(), { signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; StudyBriefBot/1.0)" } });
+    clearTimeout(t);
+    if (!res.ok) return "";
+    const html = (await res.text()).slice(0, 400000);
+    return html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&[a-z]+;/g, " ").replace(/\s+/g, " ").slice(0, 15000);
+  } catch { return ""; }
+}
+
+// ---- Home & Living ----
+// 장보기 영수증·쿠팡/마트 주문 내역 캡처(최대 5장) → {store, date, total, items:[{name, qty, unit, storage, expires_in_days, price}]}
+// deno-lint-ignore no-explicit-any
+async function receiptScan(key: string, body: any) {
+  const images = (Array.isArray(body.images) ? body.images : [])
+    .filter((u: unknown) => typeof u === "string" && /^data:image\/(jpeg|png);base64,/.test(u as string) && (u as string).length < 7_000_000)
+    .slice(0, 5) as string[];
+  if (!images.length) return json({ error: "영수증이나 주문 내역 캡처를 넣어 주세요" }, 400);
+  const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const prompt = `한국 장보기 영수증 또는 쿠팡·마트·컬리 주문 내역 캡처야. 오늘은 ${today}.
+화면에 보이는 품목만 옮겨 적어. 지어내지 마. 할인·쿠폰·배송비·봉투값·합계 줄은 품목이 아니니 빼.
+품목마다:
+- name: 알아보기 쉬운 짧은 이름 (브랜드·용량 표기는 빼고 식재료 이름 중심, 예: "서울우유 1L" → "우유")
+- qty: 수량 숫자 (묶음이면 실제 개수, 예: 계란 10구 → 10, 단위 "알")
+- unit: "개","알","팩","봉","병","캔","g","kg","ml","L","단","통" 중 맞는 것
+- storage: "냉장"|"냉동"|"실온" (일반적인 한국 가정 보관법 기준)
+- expires_in_days: 구매일부터 예상 유통기한(일). 캡처에 소비기한이 보이면 그걸, 아니면 일반적 기준 (예: 우유 10, 두부 7, 계란 21, 생고기 3, 냉동식품 180, 라면 150)
+- price: 그 품목 결제 금액(원, 할인 반영 후, 숫자). 안 보이면 null
+- food: 먹는 것이면 true, 휴지·세제 같은 생활용품이면 false
+그리고 store(가게/쇼핑몰 이름), date(구매일 YYYY-MM-DD, 안 보이면 null), total(최종 결제 금액, 안 보이면 null)
+JSON 하나만 출력: {"store":"","date":null,"total":null,"items":[{"name":"","qty":1,"unit":"개","storage":"냉장","expires_in_days":7,"price":null,"food":true}]}`;
+  const content = [...images.map((url) => ({ type: "image_url", image_url: { url } })), { type: "text", text: prompt }];
+  const { result, error, status } = await askJson(key, Deno.env.get("ZAI_MODEL_VISION") || FLASH(), content, 12000);
+  if (!result || !Array.isArray(result.items)) return json({ error: "영수증을 읽지 못했어요. 품목이 잘 보이게 다시 캡처해 주세요.", status, detail: error }, 502);
+  return json({ result });
+}
+
+// 냉장고 재료 기반 레시피: {kind: "quick"|"anju"|"expiring", items:[{name, qty, unit, storage, d}], request?}
+// → {recipes:[{title, minutes, uses[], buy[], seasonings[], steps[], tip}]}
+// deno-lint-ignore no-explicit-any
+async function fridgeRecipe(key: string, body: any) {
+  const items = (Array.isArray(body.items) ? body.items : []).slice(0, 80)
+    .map((x: { name: string; qty: number; unit: string; storage: string; d: number | null }) =>
+      `${String(x.name || "").slice(0, 30)} ${Number(x.qty) || ""}${String(x.unit || "").slice(0, 4)}(${String(x.storage || "").slice(0, 2)}${x.d === null || x.d === undefined ? "" : `, D${Number(x.d) >= 0 ? "-" : "+"}${Math.abs(Number(x.d))}`})`);
+  if (!items.length) return json({ error: "냉장고에 재료가 없어요. 먼저 재료를 등록해 주세요." }, 400);
+  const kind = ["quick", "anju", "expiring"].includes(String(body.kind)) ? String(body.kind) : "quick";
+  const goal = kind === "anju"
+    ? "술안주 추천. 맥주·소주·하이볼 중 어울리는 술을 tip에 한 줄로."
+    : kind === "expiring"
+    ? "유통기한이 임박한(D-0~D-3) 재료와 이미 지난 재료가 아닌 것 중 임박한 것을 최대한 많이 소진하는 요리. uses 맨 앞에 임박 재료를 적어. 기한이 이미 지난(D+) 재료는 쓰지 말고 tip에 버리라고 알려줘."
+    : "15분 안에 끝나는 자취 요리. 설거지 적게, 프라이팬·전자레인지 위주.";
+  const extra = String(body.request || "").slice(0, 200);
+  const prompt = `너는 원룸 자취생을 돕는 요리 비서야. 목표: ${goal}
+[냉장고 재료] (D-n: 유통기한까지 n일, D+n: n일 지남)
+${items.join("\n")}
+${extra ? `[추가 요청] ${extra}\n` : ""}규칙:
+- 냉장고 재료 위주로 3개 추천. 꼭 필요한데 없는 재료는 buy에 따로 (최대 2개, 없으면 빈 배열).
+- 소금·후추·간장·설탕·식용유·참기름·고춧가루·다진마늘 같은 기본 양념은 seasonings에 1인분 분량(큰술/작은술)으로.
+- uses는 쓰는 냉장고 재료와 양 (예: "계란 2알").
+- steps는 3~6단계, 각 단계 한 줄, 불 세기와 시간 포함.
+- minutes는 총 조리 시간(분, 숫자).
+JSON 하나만 출력: {"recipes":[{"title":"","minutes":10,"uses":[""],"buy":[],"seasonings":[""],"steps":[""],"tip":""}]}`;
+  const { result, error, status } = await askJson(key, FLASH(), prompt, 8000);
+  if (!result || !Array.isArray(result.recipes)) return json({ error: "레시피를 만들지 못했어요. 다시 시도해 주세요.", status, detail: error }, 502);
+  return json({ recipes: result.recipes.slice(0, 3), kind });
+}
+
+// ---- Play & Hobby ----
+const clip = (v: unknown, n: number) => String(v ?? "").slice(0, n);
+// 노래방 선곡: {range:{low, high, falsetto, memo}, condition:"최상"|"보통"|"잠김", companion, songs:[{title, artist, key, high, low, tags, fav}], request?}
+// → {picks:[{title, artist, from_list, key_tip, reason, caution}], warmup[], tip}
+// deno-lint-ignore no-explicit-any
+async function karaokePick(key: string, body: any) {
+  const r = body.range || {};
+  const songs = (Array.isArray(body.songs) ? body.songs : []).slice(0, 120)
+    .map((x: Record<string, unknown>) => `${clip(x.title, 40)} - ${clip(x.artist, 30)} | 내 키 ${clip(x.key, 6)} | 원곡 최고음 ${clip(x.high, 20) || "?"} 최저음 ${clip(x.low, 20) || "?"} | ${clip((Array.isArray(x.tags) ? x.tags : []).join(","), 40)}${x.fav ? " | ★18번" : ""}`);
+  const condition = ["최상", "보통", "잠김"].includes(String(body.condition)) ? String(body.condition) : "보통";
+  const companion = clip(body.companion || "혼자", 20);
+  const prompt = `너는 노래방 선곡 코치야. 한국 노래방(TJ·금영) 기준으로 추천해.
+[내 음역대] 편한 최저음 ${clip(r.low, 20) || "모름"}, 진성 최고음 ${clip(r.high, 20) || "모름"}, 가성 최고음 ${clip(r.falsetto, 20) || "모름"} ${clip(r.memo, 100)}
+(표기: 2옥타브 도 = C4, 3옥타브 도 = C5. 키를 -1 내리면 모든 음이 반음 내려가)
+[오늘 목 상태] ${condition}  — 잠김이면 최고음 기준을 반음~온음 낮춰 잡고 고음 지르는 곡은 피해. 최상이면 도전곡 1개 넣어도 돼.
+[동행자] ${companion} — 여자친구면 분위기 있는 곡·듀엣, 친구면 같이 떼창하는 곡, 회식이면 세대 불문 아는 곡·트로트·신나는 곡 위주.
+[내 애창곡 목록]
+${songs.join("\n") || "(없음)"}
+${body.request ? `[추가 요청] ${clip(body.request, 200)}\n` : ""}규칙:
+- 총 5곡: 내 애창곡 목록에서 3~4곡(from_list true), 새 곡 1~2곡(from_list false, 실제로 존재하는 곡만).
+- key_tip: 오늘 컨디션 기준 추천 키(예: "평소 -1 → 오늘 -2")와 이유. 목록 곡은 내 키에서 얼마나 바꿀지.
+- 새 곡의 음 높이는 확실할 때만 말하고, 모르면 "음역 확인 필요"라고 써.
+- reason: 동행자·상황에 어울리는 이유 한 줄. caution: 조심할 구간(없으면 빈 문자열).
+- warmup: 부르기 전 목 풀기 2~3개, tip: 오늘 순서 팁 한 줄.
+JSON 하나만 출력: {"picks":[{"title":"","artist":"","from_list":true,"key_tip":"","reason":"","caution":""}],"warmup":[""],"tip":""}`;
+  const { result, error, status } = await askJson(key, FLASH(), prompt, 8000);
+  if (!result || !Array.isArray(result.picks)) return json({ error: "선곡을 못 했어요. 다시 시도해 주세요.", status, detail: error }, 502);
+  return json({ result });
+}
+
+// 와일드리프트 결과 화면 스크린샷(최대 4장) → {matches:[{champion, lane, result, kills, deaths, assists, damage, gold, duration, items[], mode, played_on}]}
+// deno-lint-ignore no-explicit-any
+async function wrVision(key: string, body: any) {
+  const images = (Array.isArray(body.images) ? body.images : [])
+    .filter((u: unknown) => typeof u === "string" && /^data:image\/(jpeg|png);base64,/.test(u as string) && (u as string).length < 7_000_000)
+    .slice(0, 4) as string[];
+  if (!images.length) return json({ error: "게임 결과 스크린샷을 넣어 주세요" }, 400);
+  const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const nick = clip(body.nickname, 30);
+  const champs = (Array.isArray(body.champions) ? body.champions : []).slice(0, 60).map((c: unknown) => clip(c, 20)).join(", ");
+  const prompt = `모바일 게임 리그 오브 레전드: 와일드 리프트의 게임 종료(결과·통계) 화면 스크린샷이야. 오늘은 ${today}.
+화면에 보이는 값만 정확히 옮겨 적어. 지어내지 마. 안 보이는 값은 null.
+- 이미지 한 장 = 한 판. 같은 판의 여러 탭(점수판, 피해량 그래프 등)이면 하나로 합쳐.
+- "나"의 줄만: ${nick ? `닉네임 "${nick}"인 줄.` : "강조 표시(테두리·밝은 배경)된 줄."} 못 찾겠으면 강조된 줄.
+- champion: 챔피언 한국어 이름 (예: 이즈리얼, 징크스, 세라핀).${champs ? ` 내가 자주 하는 챔피언: ${champs}` : ""}
+- lane: "탑"|"정글"|"미드"|"원딜"|"서폿" (아이콘이나 아이템으로 추정, 모르면 "")
+- result: "승"|"패" (승리/VICTORY → 승, 패배/DEFEAT → 패)
+- kills, deaths, assists: 숫자. damage: 챔피언에게 가한 피해량 숫자. gold: 획득 골드 숫자 (예: 12.3k → 12300)
+- duration: 게임 시간 "mm:ss". mode: "랭크"|"일반"|"칼바람"|"기타". played_on: 화면에 날짜가 있으면 YYYY-MM-DD, 없으면 null
+- items: 아이템 아이콘을 보고 알 수 있는 핵심 아이템 한국어 이름 (확실한 것만, 최대 6개, 모르면 빈 배열)
+JSON 하나만 출력: {"matches":[{"champion":"","lane":"","result":"승","kills":0,"deaths":0,"assists":0,"damage":null,"gold":null,"duration":null,"items":[],"mode":"랭크","played_on":null}]}`;
+  const content = [...images.map((url) => ({ type: "image_url", image_url: { url } })), { type: "text", text: prompt }];
+  const { result, error, status } = await askJson(key, Deno.env.get("ZAI_MODEL_VISION") || FLASH(), content, 10000);
+  if (!result || !Array.isArray(result.matches)) return json({ error: "결과 화면을 읽지 못했어요. 점수판이 잘 보이게 다시 캡처해 주세요.", status, detail: error }, 502);
+  return json({ result });
+}
+
+// 패치 노트 코치: {text, version?, pool:[{champion, role, memo}]} → {version, summary[3], impacts[{champion, change, detail, strategy}], meta[], strategy[]}
+// deno-lint-ignore no-explicit-any
+async function wrPatch(key: string, body: any) {
+  const text = clip(body.text, 24000);
+  if (text.replace(/\s/g, "").length < 40) return json({ error: "패치 노트 본문을 붙여넣어 주세요" }, 400);
+  const pool = (Array.isArray(body.pool) ? body.pool : []).slice(0, 30)
+    .map((c: Record<string, unknown>) => `${clip(c.champion, 20)}(${clip(c.role, 4)})${c.build ? ` 빌드: ${clip(c.build, 80)}` : ""}`);
+  const prompt = `와일드 리프트 패치 노트야. 본문에 적힌 변경 사항만 근거로 분석해. 본문에 없는 수치나 변경은 지어내지 마.
+[내 주력 챔피언 풀] ${pool.join(", ") || "(등록 안 함)"}
+- version: 본문의 패치 버전 (없으면 "${clip(body.version, 20)}")
+- summary: 이 패치가 내 챔피언 풀에 미치는 영향을 정확히 3줄로 요약
+- impacts: 내 챔피언 풀의 각 챔피언마다 하나씩. change는 "버프"|"너프"|"조정"|"간접 영향"|"변경 없음". 직접 변경이 없어도 자주 가는 아이템·룬·상대 챔피언·시스템 변경이 있으면 "간접 영향". detail은 본문 근거 한두 줄, strategy는 빌드·플레이 대응 한 줄.
+- meta: 내 라인(포지션) 기준 메타 변화 2~4개 (떠오를/내려갈 챔피언·아이템, 본문 근거가 있는 것만)
+- strategy: 이번 패치 대응 전략 3개 (밴픽, 빌드, 연습할 챔피언)
+JSON 하나만 출력: {"version":"","summary":["","",""],"impacts":[{"champion":"","change":"버프","detail":"","strategy":""}],"meta":[""],"strategy":["","",""]}
+[패치 노트]
+${text}`;
+  const { result, error, status } = await askJson(key, FLASH(), prompt, 10000);
+  if (!result || !Array.isArray(result.summary)) return json({ error: "패치 노트를 분석하지 못했어요. 다시 시도해 주세요.", status, detail: error }, 502);
+  return json({ result });
+}
+
+// ---- Life Hub ----
+// 카톡 대화·예약 문자 캡처(최대 4장) → {events:[{title, day, start_time, end_time, place, category, memo}]}  (GLM-5.3-Flash 비전)
+// deno-lint-ignore no-explicit-any
+async function hubEventScan(key: string, body: any) {
+  const images = (Array.isArray(body.images) ? body.images : [])
+    .filter((u: unknown) => typeof u === "string" && /^data:image\/(jpeg|png);base64,/.test(u as string) && (u as string).length < 7_000_000)
+    .slice(0, 4) as string[];
+  if (!images.length) return json({ error: "캡처를 넣어 주세요" }, 400);
+  const now = new Date(Date.now() + 9 * 3600 * 1000);
+  const today = now.toISOString().slice(0, 10), dow = "일월화수목금토"[now.getUTCDay()];
+  const prompt = `카카오톡 대화나 예약·확인 문자(병원, 식당, 미용실, 공연 등) 캡처야. 오늘은 ${today} (${dow}요일), 한국 시간 기준.
+캡처에서 확정되었거나 약속된 일정만 뽑아. 지나간 대화 속 잡담이나 확정 안 된 제안("~할까?")은 빼.
+- title: 짧은 제목 (예: "치과 스케일링", "민지랑 저녁")
+- day: YYYY-MM-DD. "내일", "이번 주 토요일", "12/5(금)"처럼 상대 표현은 오늘 기준으로 계산. 연도 없으면 오늘 이후 가장 가까운 날짜
+- start_time, end_time: "HH:MM" 24시간제, 없으면 null ("저녁 7시" → "19:00")
+- place: 장소, 없으면 ""
+- category: "개인"|"커플"|"면접"|"기타" (연인과의 약속이면 커플, 회사 면접이면 면접)
+- memo: 예약번호·준비물 등 짧게, 없으면 ""
+JSON 하나만 출력: {"events":[{"title":"","day":"${today}","start_time":null,"end_time":null,"place":"","category":"개인","memo":""}]}`;
+  const content = [...images.map((url) => ({ type: "image_url", image_url: { url } })), { type: "text", text: prompt }];
+  const { result, error, status } = await askJson(key, FLASH(), content, 8000);
+  if (!result || !Array.isArray(result.events)) return json({ error: "일정을 읽지 못했어요. 날짜·시간이 보이게 다시 캡처해 주세요.", status, detail: error }, 502);
+  return json({ result });
+}
+
+// 수면·컨디션 인사이트: {logs:[{day, condition, sleep, temp, humidity, alcohol, caffeine, done:[루틴]}], stats:{...}} → {headline, best_temp, best_humidity, best_combo, findings[], tip}
+// deno-lint-ignore no-explicit-any
+async function hubInsight(key: string, body: any) {
+  const logs = (Array.isArray(body.logs) ? body.logs : []).slice(0, 90)
+    .map((l: Record<string, unknown>) => `${clip(l.day, 10)} 컨디션${l.condition ?? "?"} 수면${l.sleep ?? "?"}h 온도${l.temp ?? "?"} 습도${l.humidity ?? "?"} 음주${l.alcohol ? "O" : "X"} 카페인${l.caffeine ? "O" : "X"} 루틴:${clip((Array.isArray(l.done) ? l.done : []).join("/"), 80)}`);
+  if (logs.length < 3) return json({ error: "기록이 3일 이상 쌓이면 분석할 수 있어요" }, 400);
+  const prompt = `개인 수면·컨디션 기록이야 (컨디션 0~100, 높을수록 좋음). 이 기록에 있는 숫자만 근거로 분석해. 지어내지 마. 의학적 진단은 하지 마.
+[기록]
+${logs.join("\n")}
+[미리 계산한 통계] ${clip(JSON.stringify(body.stats || {}), 2000)}
+- headline: HUD 브리핑 한 줄 (25자 안팎, 예: "24℃·습도 50%에서 컨디션 최고")
+- best_temp: 컨디션이 가장 좋았던 방 온도 범위 문자열 (예: "23~24℃"), 근거 부족하면 null
+- best_humidity: 가장 좋았던 습도 범위 (예: "45~55%"), 근거 부족하면 null
+- best_combo: 컨디션이 높았던 날의 루틴·수면시간 조합 한 줄
+- findings: 근거 있는 발견 2~3개 (음주·카페인·수면시간 영향 등, 숫자 포함, 각 40자 안팎)
+- tip: 오늘 밤 해볼 것 한 줄
+- 데이터가 적어서 확실하지 않으면 그렇다고 말해.
+JSON 하나만 출력: {"headline":"","best_temp":null,"best_humidity":null,"best_combo":"","findings":[""],"tip":""}`;
+  const { result, error, status } = await askJson(key, FLASH(), prompt, 6000);
+  if (!result || !result.headline) return json({ error: "분석하지 못했어요. 다시 시도해 주세요.", status, detail: error }, 502);
+  return json({ result });
+}
