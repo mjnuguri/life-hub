@@ -1,6 +1,6 @@
 // Life Hub 스탠바이 — 옆 화면(맥북)에 띄워 두는 '멀리서 흘끗 보는' 화면
 // 주소 뒤에 ?mode=standby 를 붙이면 켜져요. 큰 시계 · 날씨 · 다음 일정 카운트다운 · 남은 루틴/할 일 · 에코 오브
-// 밤(22시~6시)엔 호박색 밤 장면(달 모양·일출까지 남은 밤·별, 시간이 갈수록 어두워짐), 화면 꺼짐 방지(Wake Lock)는 낮에만, 번인 방지로 1분마다 몇 픽셀씩 움직여요.
+// 밤(22시~6시)엔 호박색 밤 장면(달 모양·일출까지 남은 밤·별, 시간이 갈수록 어두워짐), 화면 꺼짐 방지(Wake Lock)는 밤낮 모두, 번인 방지로 1분마다 몇 픽셀씩 움직여요.
 (() => {
 "use strict";
 const ON = !!window.LH_STANDBY || new URLSearchParams(location.search).get("mode") === "standby"; // standby.html(전용 앱) 또는 ?mode=standby
@@ -196,10 +196,10 @@ function orb(){
   raf = requestAnimationFrame(draw);
 }
 
-// ---------- 화면 꺼짐 방지(낮에만) ----------
+// ---------- 화면 꺼짐 방지(밤에도 켜 둠: 밤 장면은 아주 어두워서 눈부시지 않아요) ----------
 let lock = null;
 async function keepAwake(){
-  const want = !night() && document.visibilityState === "visible";
+  const want = document.visibilityState === "visible";
   try {
     if (want && !lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => { lock = null; }); }
     else if (!want && lock) { await lock.release(); lock = null; }
