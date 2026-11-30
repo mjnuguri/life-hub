@@ -312,13 +312,32 @@ async function loadMarket(force){
   if (MK.busy || (!force && Date.now() - MK.at < 5 * 60e3) || !S.user) return;
   MK.busy = true;
   try {
-    const r = await aiFetch({ mode: "market", symbols: [...MK_BASE.map(x => x[0]), ...mkWatch()] });
+    const r = await aiFetch({ mode: "market", symbols: [...new Set([...MK_BASE.map(x => x[0]), ...mkWatch(), ...mkAlerts().filter(a => a.on).map(a => a.sym)])] });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || "시세를 못 불러왔어요");
     MK.q = {}; (j.quotes || []).forEach(x => { MK.q[x.sym] = x; if (x.sym && /\.(KS|KQ)$/.test(x.sym)) MK.q[x.sym.slice(0, 6)] = x; });
     MK.at = Date.now(); MK.err = "";
+    checkMkAlerts();
   } catch (e) { MK.err = e.message || "시세 오류"; }
   MK.busy = false;
   const el = document.getElementById("mkt"); if (el) el.outerHTML = marketWidget();
+}
+// Pulse 가격 알림: 같은 계정의 market_alerts를 아이맥처럼 켜 둔 Life Hub에서도 확인해요 (한 번 알리면 꺼짐)
+const mkAlerts = () => { const m = S.user && S.user.user_metadata && S.user.user_metadata.market_alerts; return Array.isArray(m) ? m : []; };
+function checkMkAlerts(){
+  const L = mkAlerts().map(a => ({ ...a })); let hit = [];
+  for (const a of L) {
+    if (!a.on) continue; const x = MK.q[a.sym]; if (!x || x.error || x.price == null) continue;
+    if (a.op === ">=" ? x.price >= a.price : x.price <= a.price) { a.on = false; a.hitAt = new Date().toISOString(); a.hitPrice = x.price; hit.push({ a, x }); }
+  }
+  if (!hit.length || !sb) return;
+  sb.auth.updateUser({ data: { market_alerts: L } }).then(({ data }) => { if (data && data.user) S.user = data.user; }).catch(() => {});
+  const h = new Date().getHours();
+  hit.forEach(({ a, x }) => {
+    const nm = (x.name || a.sym).slice(0, 20), msg = `${nm} ${a.op === ">=" ? "목표가에 도달했어요" : "설정한 가격 아래로 내려왔어요"} · 지금 ${x.price.toLocaleString("ko-KR")}`;
+    toast("🔔 " + msg);
+    try { if ("Notification" in window && Notification.permission === "granted") new Notification("Pulse 가격 알림", { body: msg, icon: "../market/icons/icon-192.png" }); } catch (e) {}
+    if (h >= 8 && h < 22 && window.Echo && window.Echo.say) window.Echo.say(`가격 알림이에요. ${msg}`); // 밤에는 말하지 않아요
+  });
 }
 function spark(a, up){
   if (!a || a.length < 2) return "";

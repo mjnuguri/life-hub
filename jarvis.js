@@ -786,6 +786,6 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 window.addEventListener("hub:login", () => { wakePill(); autoWake(); });
 setTimeout(() => { wakePill(); autoWake(); }, 600);
 
-window.Echo = window.Jarvis = { open: openJarvis, close: closeJarvis, toggleWake };
+window.Echo = window.Jarvis = { open: openJarvis, close: closeJarvis, toggleWake, say: t => { try { speak(t); } catch (e) {} } };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fromUrl); else fromUrl();
 })();

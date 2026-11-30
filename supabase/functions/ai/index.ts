@@ -92,9 +92,9 @@ Deno.serve(async (req) => {
   // 시세(지수·환율·관심 종목)는 AI를 쓰지 않아서 사용량에 세지 않아요
   // deno-lint-ignore no-explicit-any
   if (body.mode === "market") return market(body as any);
-  const MODES = ["report", "classify", "vision", "label", "bar", "quiz", "job_analyze", "mock_interview", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis", "live"];
+  const MODES = ["report", "classify", "vision", "label", "bar", "quiz", "job_analyze", "mock_interview", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis", "live", "market_brief"];
   const mode = MODES.includes(String(body.mode)) ? String(body.mode) : "chat";
-  const ONE_SHOT = ["classify", "vision", "label", "quiz", "job_analyze", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis", "live"];
+  const ONE_SHOT = ["classify", "vision", "label", "quiz", "job_analyze", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis", "live", "market_brief"];
   const messages = (Array.isArray(body.messages) ? body.messages : [])
     .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
     .slice(-20)
@@ -125,6 +125,7 @@ Deno.serve(async (req) => {
   if (mode === "hub_insight") return hubInsight(key, body);
   if (mode === "jarvis") return jarvis(key, body);
   if (mode === "live") return live(key, body);
+  if (mode === "market_brief") return marketBrief(key, body);
 
   // 모의면접: tier "fast"면 Flash, 아니면(기본 "deep") GLM-5.3
   const deep = mode === "report" || (mode === "mock_interview" && body.tier !== "fast");
@@ -712,4 +713,45 @@ async function market(body: { symbols?: string[]; range?: string; full?: boolean
     try { const v = await resolve(s, range, full); return v ? { ...v, req: s } : { sym: s, req: s, error: true }; } catch { return { sym: s, req: s, error: true }; }
   }));
   return json({ quotes: out });
+}
+
+// ---------- AI 시장 브리핑: 지연 시세 + Yahoo 헤드라인만 근거로 설명 (매수·매도 추천 없음) ----------
+// deno-lint-ignore no-explicit-any
+async function marketBrief(key: string, body: any) {
+  const base = ["^KS11", "^KQ11", "^IXIC", "^GSPC", "^DJI", "^SOX", "^VIX", "KRW=X", "GC=F", "CL=F", "BTC-USD"];
+  const mine = (Array.isArray(body.symbols) ? body.symbols : []).map((x: unknown) => String(x).trim().toUpperCase()).filter((x: string) => /^[\^A-Z0-9.=\-]{1,20}$/.test(x)).slice(0, 15);
+  const names: Record<string, string> = body.names && typeof body.names === "object" ? body.names : {};
+  const all = [...new Set([...base, ...mine])];
+  // deno-lint-ignore no-explicit-any
+  const qs: any[] = (await Promise.all(all.map(async (s) => { try { const v = await resolve(s, "1d", false); return v ? { ...v, req: s } : null; } catch { return null; } }))).filter(Boolean);
+  const line = (q: { req: string; sym: string; name: string; price: number; chg: number; cur: string }) => `${names[q.req] || q.name} (${q.sym}): ${q.price} ${q.cur}, ${(q.chg * 100 >= 0 ? "+" : "")}${(q.chg * 100).toFixed(2)}%`;
+  const idx = qs.filter((q) => base.includes(q.req)).map(line);
+  const my = qs.filter((q) => mine.includes(q.req)).sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg)).map(line);
+  const movers = qs.filter((q) => mine.includes(q.req)).sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg)).slice(0, 3).map((q) => q.sym);
+  const day = Date.now() / 1000 - 36 * 3600, seen = new Set<string>(), heads: string[] = [];
+  const queries = ["^GSPC", "^IXIC", "^KS11", "stock market", ...movers];
+  const res = await Promise.all(queries.map((q) => yahoo(`/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=0&newsCount=5`).catch(() => null)));
+  // deno-lint-ignore no-explicit-any
+  res.forEach((j: any, i: number) => (j?.news || []).forEach((n: any) => {
+    if (!n.title || seen.has(n.title) || (n.providerPublishTime && n.providerPublishTime < day)) return;
+    seen.add(n.title); heads.push(`[${queries[i]}] ${clip(n.title, 160)} (${clip(n.publisher, 40)})`);
+  }));
+  const question = clip(body.q, 300).trim();
+  const now = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
+  const prompt = `너는 개인 마켓 앱 "Pulse"의 시장 브리핑 담당이야. 한국어로, 아래 [시세]와 [헤드라인]에 있는 내용만 근거로 오늘 시장을 설명해.
+규칙: 숫자는 [시세]에 있는 것만 써. 헤드라인에 없는 원인은 지어내지 말고 "뚜렷한 이유는 헤드라인에서 확인되지 않아요"라고 말해. 특정 종목을 사라/팔라/유망하다 같은 추천·전망·목표가는 절대 하지 마. 투자 조언이 아니라는 건 앱이 따로 표시하니 본문에 반복하지 마. 친절한 해요체.
+[지금 한국 시각] ${now} (시세는 15~20분 지연)
+[주요 지수·환율·원자재]
+${idx.join("\n")}
+[사용자 관심·보유 종목 (등락 큰 순)]
+${my.join("\n") || "없음"}
+[최근 헤드라인 (영문, 36시간 이내)]
+${heads.slice(0, 18).join("\n") || "없음"}
+${question ? `[사용자 질문] ${question}\n- answer 칸에 질문에 대한 답을 3~5문장으로 써. 근거가 부족하면 솔직하게 말해.` : ""}
+JSON 하나만 출력:
+{"headline":"오늘 시장 한 줄 (30자 안팎)","mood":"up|down|mixed","sections":[{"title":"🇺🇸 미국","body":"2~3문장"},{"title":"🇰🇷 한국","body":"2~3문장"},{"title":"💱 환율·원자재","body":"1~2문장"}],"mine":[{"name":"종목 이름(한국어 이름이 있으면 그것)","note":"오늘 움직임 한 줄, 관련 헤드라인이 있으면 근거로"}],"headlines":[{"ko":"주요 헤드라인 한국어 요약 한 줄","src":"출처"}],"answer":${question ? '""' : "null"}}
+- mine은 사용자 종목 중 움직임이 큰 최대 4개 (없으면 빈 배열). headlines는 가장 중요한 3~5개.`;
+  const { result, error, status } = await askJson(key, FLASH(), prompt, 6000);
+  if (!result || !result.headline) return json({ error: "브리핑을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.", status, detail: error }, 502);
+  return json({ result, at: new Date().toISOString(), basis: { quotes: qs.length, headlines: heads.length } });
 }
