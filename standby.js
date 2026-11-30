@@ -3,7 +3,7 @@
 // 밤(22시~6시)엔 붉은 저조도 화면, 화면 꺼짐 방지(Wake Lock)는 낮에만, 번인 방지로 1분마다 몇 픽셀씩 움직여요.
 (() => {
 "use strict";
-const ON = new URLSearchParams(location.search).get("mode") === "standby";
+const ON = !!window.LH_STANDBY || new URLSearchParams(location.search).get("mode") === "standby"; // standby.html(전용 앱) 또는 ?mode=standby
 const H = () => window.HubCore;
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pad = n => String(n).padStart(2, "0");

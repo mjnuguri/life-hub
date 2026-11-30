@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Life Hub 스탠바이</title>
+<meta name="description" content="다섯 개인 앱을 하나로 묶는 개인 OS 허브: 루틴·수면 트래커, 통합 캘린더, 빠른 메모">
+<meta name="theme-color" content="#03050D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Life Hub 스탠바이">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest-standby.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/favicon-32.png">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.1/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.1/700.css">
+<link rel="stylesheet" href="style.css?v=10">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+<div id="authRoot"></div>
+<div class="app" id="app">
+  <nav class="gnav" id="gnav" aria-label="메뉴"></nav>
+  <main id="main"></main>
+</div>
+<div id="modalRoot"></div>
+<script src="config.js?v=2"></script>
+<script src="vendor/supabase.js"></script>
+<script>window.LH_STANDBY = true;</script>
+<script src="standby.js?v=2"></script>
+<script src="app.js?v=10"></script>
+<script src="jarvis.js?v=28"></script>
+</body>
+</html>

@@ -56,4 +56,4 @@ Career에는 면접 날짜 컬럼이 따로 없어서, 상태가 `1차면접`·`
 ### 스탠바이 화면 (`?mode=standby`)
 - 옆 화면(맥북 등)에 띄워 두는 큰 글씨 화면: 시계, 날씨(6시간 예보·미세먼지), 다음 일정 카운트다운, 오늘 일정, 남은 루틴(눌러서 완료)·할 일, 에코 오브(누르거나 '에코야').
 - 22시~6시는 붉은 저조도 밤 화면(시계·다음 일정만). 낮에는 화면 꺼짐 방지(Wake Lock), 밤엔 해제. 1분마다 몇 픽셀씩 움직여 번인 방지.
-- https://mjnuguri.github.io/life-hub/?mode=standby 를 Safari에서 열고 파일 → Dock에 추가.
+- 전용 앱: https://mjnuguri.github.io/life-hub/standby.html 을 Safari에서 열고 파일 → Dock에 추가 (전용 매니페스트라 대시보드가 아니라 스탠바이로 열려요).
