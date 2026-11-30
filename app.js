@@ -159,7 +159,7 @@ function moneySummary(){
   const now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, day = now.getDate(), last = lastDay(y, m);
   const cats = st.cats || [], group = id => (cats.find(c => c.id === id) || { group: "living" }).group; // Money📖 catById와 같게: 모르는 카테고리는 생활비
   const livingSet = cats.filter(c => c.group === "living").reduce((a, c) => a + (c.budget || 0), 0);
-  const budget = livingSet || (st.income || 0) * ((PRESETS[st.preset] || PRESETS.basic).wants / 100);
+  const budget = livingSet || (st.income || 0) * ((st.preset === "custom" && st.split ? st.split : PRESETS[st.preset] || PRESETS.basic).wants / 100);
   const used = tx.filter(x => x.type !== "in" && group(x.cat) === "living").reduce((a, x) => a + Number(x.amt), 0);
   const daysLeft = last - day + 1, left = budget - used, perDay = Math.max(0, left) / daysLeft;
   // 7일 안 고정비 (이번 달 이미 기록된 고정비 제외, 다음 달로 넘어가는 구간 포함)
