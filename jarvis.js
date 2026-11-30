@@ -121,7 +121,7 @@ function listen(){
     else if (e.error === "not-allowed" || e.error === "service-not-allowed") { setState("error", "MIC BLOCKED"); typeOut($j("#jv-ai"), "마이크를 쓸 수 없습니다. 가운데를 눌러 다시 시도하거나, 브라우저 설정에서 마이크를 허용해 주세요."); }
     else if (e.error !== "aborted") { setState("error"); typeOut($j("#jv-ai"), "음성 인식에 실패했습니다. 다시 시도하거나 입력해 주세요."); }
   };
-  rec.onend = () => { J.rec = null; const t = J.finalText.trim(); if (t) handle(t); else if (J.state === "listening") setState("idle"); };
+  rec.onend = () => { J.rec = null; J.micAt = Date.now(); sess("playback"); const t = J.finalText.trim(); if (t) handle(t); else if (J.state === "listening") setState("idle"); };
   try { rec.start(); } catch (e) { setState("idle", "TAP TO TALK"); typeOut($j("#jv-ai"), "가운데를 눌러 말씀해 주세요."); }
 }
 function stopListen(){ if (J.rec) { try { J.rec.onend = null; J.rec.abort(); } catch (e) {} J.rec = null; } }
@@ -194,7 +194,9 @@ function audioEl(){
   return a;
 }
 // iPadOS·iOS 16.4+: 소리 세션을 '재생'으로 바꿔야 무음 모드(제어 센터 종 모양)에서도 들려요. 듣기 전엔 다시 '자동'으로.
-function sess(t){ try { if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch (e) {} }
+function sess(t){ try { if (navigator.audioSession && navigator.audioSession.type !== t) { navigator.audioSession.type = t; return true; } } catch (e) {} return false; }
+// 마이크를 쓰던 직후엔 iPad가 '통화 모드'(작은 소리·에코 제거)로 남아 있어요 → 마이크를 완전히 끄고 잠깐 기다렸다 재생
+async function toSpeaker(){ stopListen(); if (W && W.rec) stopWake(); if (sess("playback") || (IOS && Date.now() - (J.micAt || 0) < 1500)) await new Promise(r => setTimeout(r, 300)); }
 function silentWav(){ // 0.05초짜리 무음 WAV
   const n = 400, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
@@ -232,7 +234,7 @@ async function azureSpeak(text){
     if (azCache.size > 40) { const [fk, fu] = azCache.entries().next().value; URL.revokeObjectURL(fu); azCache.delete(fk); }
   }
   azState = "ok";
-  const a = audioEl(); stopAudio(); sess("playback"); a.src = url;
+  const a = audioEl(); stopAudio(); await toSpeaker(); a.src = url;
   if (audioCtx && audioCtx.state === "suspended") { try { await audioCtx.resume(); } catch (e) {} }
   return new Promise((res, rej) => {
     a.onplaying = () => setState("speaking");
