@@ -50,19 +50,20 @@ function typeOut(el, text, speed = 18){
   J.typing = setInterval(() => { el.textContent = text.slice(0, ++i); if (i >= text.length) clearInterval(J.typing); }, speed);
 }
 function openJarvis(opts = {}){
-  mount();
+  mount(); stopWake(); clearTimeout(J.autoClose); J.viaWake = !!opts.wake;
   const el = $j("#jarvis"); J.open = true; J.mini = !!opts.mini; el.hidden = false;
   document.body.classList.toggle("jv-mini", J.mini);
   $j("#jv-dash").hidden = !J.mini;
   $j("#jv-user").textContent = ""; $j("#jv-acts").innerHTML = "";
   if (!$j("#jv-ai").textContent) typeOut($j("#jv-ai"), greeting());
   setState("idle"); startLoop(); refreshVoices();
-  if (opts.listen !== false) listen(); else $j("#jv-text").focus();
+  if (opts.listen !== false) listen(); else if (!opts.wake) $j("#jv-text").focus();
 }
 function closeJarvis(){
   stopListen(); if (TTS) TTS.cancel(); stopAudio();
   J.open = false; const el = $j("#jarvis"); if (el) el.hidden = true;
   if (J.mini) { J.mini = false; document.body.classList.remove("jv-mini"); dropParam(); }
+  J.viaWake = false; clearTimeout(J.autoClose); resumeWake();
 }
 function dropParam(){ const u = new URL(location.href); if (u.searchParams.has("jarvis") || u.searchParams.has("echo")) { u.searchParams.delete("jarvis"); u.searchParams.delete("echo"); history.replaceState(null, "", u.pathname + (u.search || "") + u.hash); } }
 function greeting(){ const h = new Date().getHours(); return `${h < 12 ? "좋은 아침입니다" : h < 18 ? "좋은 오후입니다" : "좋은 저녁입니다"}. 에코입니다. 무엇을 도와드릴까요?`; }
@@ -113,7 +114,7 @@ function listen(){
     $j("#jv-user").textContent = (J.finalText + interim).trim();
   };
   rec.onerror = e => {
-    if (e.error === "no-speech") { setState("idle"); typeOut($j("#jv-ai"), "말씀이 들리지 않았습니다. 가운데를 눌러 다시 말씀해 주세요."); }
+    if (e.error === "no-speech") { setState("idle"); typeOut($j("#jv-ai"), "말씀이 들리지 않았습니다. 가운데를 눌러 다시 말씀해 주세요."); armAutoClose(4000); }
     else if (e.error === "not-allowed" || e.error === "service-not-allowed") { setState("error", "MIC BLOCKED"); typeOut($j("#jv-ai"), "마이크를 쓸 수 없습니다. 가운데를 눌러 다시 시도하거나, 브라우저 설정에서 마이크를 허용해 주세요."); }
     else if (e.error !== "aborted") { setState("error"); typeOut($j("#jv-ai"), "음성 인식에 실패했습니다. 다시 시도하거나 입력해 주세요."); }
   };
@@ -261,6 +262,13 @@ async function handle(text){
   $j("#jv-acts").innerHTML = out.acts || "";
   await speak(out.say);
   if (out.after) out.after();
+  armAutoClose();
+}
+// '에코'로 불러서 열린 창은 답한 뒤 조용하면 저절로 닫히고 다시 호출어를 기다려요 (시리처럼)
+function armAutoClose(ms = 7000){
+  clearTimeout(J.autoClose);
+  if (!J.viaWake || !J.open) return;
+  J.autoClose = setTimeout(() => { if (J.open && J.viaWake && J.state === "idle" && !($j("#jv-text").value || "").trim()) closeJarvis(); }, ms);
 }
 const spokenTime = t => { if (!t) return ""; const [h, m] = t.split(":").map(Number); return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`; };
 const spokenDay = d => { const C = H(), x = C.D(d), n = C.diffDays(d, C.today()); return n === 0 ? "오늘" : n === 1 ? "내일" : n === 2 ? "모레" : n === -1 ? "어제" : `${x.getMonth() + 1}월 ${x.getDate()}일 ${C.DOW[x.getDay()]}요일`; };
@@ -353,6 +361,7 @@ const openBtn = (app, label) => `<button class="btn sm" data-jvopen="${app}">${l
 
 // ---------- 이벤트 ----------
 document.addEventListener("click", async e => {
+  if (e.target.closest("#jarvis")) clearTimeout(J.autoClose);
   const b = e.target.closest("[data-jv],[data-jvhint],[data-jvopen],#jv-core,#jv-mute");
   if (!b) { if (J.open && e.target.id === "jarvis" && !J.mini) closeJarvis(); return; }
   if (b.id === "jv-core") { if (J.state === "listening") stopListen(), setState("idle"); else listen(); return; }
@@ -390,6 +399,67 @@ function fromUrl(){
   const go = () => { const C = H(); if (C && C.S.user && !J.open) openJarvis({ mini: true }); };
   window.addEventListener("hub:login", go); setTimeout(go, 400);
 }
-window.Echo = window.Jarvis = { open: openJarvis, close: closeJarvis };
+// ---------- 호출어 '에코' 상시 대기 (켜 두면 화면이 열려 있는 동안 계속 들어요) ----------
+// Chrome은 듣는 동안 음성을 Google 서버로, Safari는 Apple 서버로 보내 글자로 바꿔요. 그래서 기본은 꺼짐이고, 탭이 안 보이면 멈춰요.
+const WAKE_RE = /(에코|애코|에꼬|애꼬|echo)/i;
+const W = { on: store.get("wake", false), rec: null, alive: false, heard: false, backoff: 400, err: "" };
+function wakePill(){
+  let el = $j("#wake-pill");
+  if (!el) { el = document.createElement("button"); el.id = "wake-pill"; el.className = "wake-pill"; document.body.appendChild(el); }
+  const C = H(), show = C && C.S.user && !J.mini && !!SR;
+  el.hidden = !show;
+  const st = !W.on ? "off" : W.err ? "err" : W.heard ? "heard" : W.alive ? "on" : "wait";
+  el.dataset.st = st;
+  el.innerHTML = `<i></i><span>${{ off: "'에코' 호출 꺼짐", on: "'에코'라고 불러 보세요", heard: "듣고 있어요…", wait: "호출 대기 준비 중…", err: W.err }[st]}</span>`;
+  el.title = W.on ? "누르면 호출어 듣기를 꺼요" : "누르면 '에코'라고 불러서 깨울 수 있어요 (마이크 사용)";
+  el.setAttribute("aria-pressed", String(W.on));
+}
+function canWake(){ const C = H(); return W.on && SR && C && C.S.user && !J.open && document.visibilityState === "visible"; }
+function startWake(){
+  if (!canWake() || W.rec) { wakePill(); return; }
+  const rec = new SR(); W.rec = rec; W.heard = false;
+  rec.lang = "ko-KR"; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec.onstart = () => { W.alive = true; W.err = ""; W.backoff = 400; wakePill(); };
+  rec.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i], t = r[0].transcript || "", m = t.match(WAKE_RE);
+      if (!m) continue;
+      if (!W.heard) { W.heard = true; wakePill(); }
+      if (!r.isFinal) continue;
+      // "에코야 오늘 일정 알려줘" → 호출어 뒤의 명령만 꺼내요
+      const cmd = t.slice(m.index + m[0].length).replace(/^[\s,.!?~]*(야|아|씨|님)?[\s,.!?~]*/, "").trim();
+      wakeUp(cmd); return;
+    }
+  };
+  rec.onerror = e => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") { W.err = "마이크 허용 필요 · 눌러서 다시"; W.on = false; store.set("wake", false); }
+    else if (e.error === "network") W.backoff = Math.min(10000, W.backoff * 2);
+  };
+  rec.onend = () => { W.rec = null; W.alive = false; W.heard = false; wakePill(); if (canWake()) setTimeout(startWake, W.backoff); };
+  try { rec.start(); } catch (e) { W.rec = null; W.err = "눌러서 호출 대기 시작"; wakePill(); }
+}
+function stopWake(){ if (W.rec) { const r = W.rec; W.rec = null; r.onend = null; try { r.abort(); } catch (e) {} } W.alive = false; W.heard = false; wakePill(); }
+function resumeWake(){ if (W.on) setTimeout(startWake, 500); else wakePill(); }
+function chime(){
+  try { const AC = window.AudioContext || window.webkitAudioContext, ac = audioCtx || new AC(); if (!audioCtx) audioCtx = ac; ac.resume?.();
+    [[880, 0], [1320, .09]].forEach(([f, t]) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; o.type = "sine"; g.gain.setValueAtTime(0, ac.currentTime + t); g.gain.linearRampToValueAtTime(.12, ac.currentTime + t + .02); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + t + .16); o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + .18); });
+  } catch (e) {}
+}
+function wakeUp(cmd){
+  stopWake(); chime();
+  if (cmd && cmd.length > 1) { openJarvis({ wake: true, listen: false }); handle(cmd); }
+  else { openJarvis({ wake: true, listen: false }); typeOut($j("#jv-ai"), "네, 말씀하세요."); setTimeout(listen, 250); }
+}
+function toggleWake(){
+  W.on = !W.on; W.err = ""; store.set("wake", W.on);
+  if (W.on) { startWake(); H()?.toast("'에코'라고 부르면 대답해요. 이 화면이 열려 있는 동안 듣고 있어요."); } else stopWake();
+  wakePill();
+}
+document.addEventListener("click", e => { if (e.target.closest("#wake-pill")) toggleWake(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") resumeWake(); else stopWake(); });
+window.addEventListener("hub:login", () => { wakePill(); resumeWake(); });
+setTimeout(() => { wakePill(); resumeWake(); }, 600);
+
+window.Echo = window.Jarvis = { open: openJarvis, close: closeJarvis, toggleWake };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fromUrl); else fromUrl();
 })();
