@@ -121,7 +121,7 @@ function listen(){
     else if (e.error === "not-allowed" || e.error === "service-not-allowed") { setState("error", "MIC BLOCKED"); typeOut($j("#jv-ai"), "마이크를 쓸 수 없습니다. 가운데를 눌러 다시 시도하거나, 브라우저 설정에서 마이크를 허용해 주세요."); }
     else if (e.error !== "aborted") { setState("error"); typeOut($j("#jv-ai"), "음성 인식에 실패했습니다. 다시 시도하거나 입력해 주세요."); }
   };
-  rec.onend = () => { J.rec = null; J.micAt = Date.now(); sess("playback"); const t = J.finalText.trim(); if (t) handle(t); else if (J.state === "listening") setState("idle"); };
+  rec.onend = () => { J.rec = null; J.micAt = Date.now(); dlog("마이크 끝"); const t = J.finalText.trim(); if (t) handle(t); else if (J.state === "listening") setState("idle"); };
   try { rec.start(); } catch (e) { setState("idle", "TAP TO TALK"); typeOut($j("#jv-ai"), "가운데를 눌러 말씀해 주세요."); }
 }
 function stopListen(){ if (J.rec) { try { J.rec.onend = null; J.rec.abort(); } catch (e) {} J.rec = null; } }
@@ -174,7 +174,8 @@ function browserSpeak(text, res){
   TTS.cancel(); sess("playback");
   const u = new SpeechSynthesisUtterance(text.replace(/[•·]/g, ", "));
   u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = deep ? 1.03 : 1.08; u.pitch = deep ? .5 : isMale(voice) ? .92 : .78; u.volume = 1;
-  u.onstart = () => setState("speaking");
+  dlog("브라우저 목소리 " + (voice ? voice.name : "기본"));
+  u.onstart = () => { dlog("브라우저 목소리 시작"); setState("speaking"); };
   u.onboundary = () => { J.pulse = .5; };
   u.onend = u.onerror = () => { if (J.state === "speaking") setState("idle"); res(); };
   TTS.speak(u);
@@ -196,7 +197,10 @@ function audioEl(){
 // iPadOS·iOS 16.4+: 소리 세션을 '재생'으로 바꿔야 무음 모드(제어 센터 종 모양)에서도 들려요. 듣기 전엔 다시 '자동'으로.
 function sess(t){ try { if (navigator.audioSession && navigator.audioSession.type !== t) { navigator.audioSession.type = t; return true; } } catch (e) {} return false; }
 // 마이크를 쓰던 직후엔 iPad가 '통화 모드'(작은 소리·에코 제거)로 남아 있어요 → 마이크를 완전히 끄고 잠깐 기다렸다 재생
-async function toSpeaker(){ stopListen(); if (W && W.rec) stopWake(); if (sess("playback") || (IOS && Date.now() - (J.micAt || 0) < 1500)) await new Promise(r => setTimeout(r, 300)); }
+async function toSpeaker(){ sess("playback"); }
+// 소리 진단 기록: 에코에게 '소리 진단'이라고 입력하면 보여줘요
+const DLOG = [];
+function dlog(m){ const d = new Date(); DLOG.push(`${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")} ${m}`); if (DLOG.length > 14) DLOG.shift(); }
 function silentWav(){ // 0.05초짜리 무음 WAV
   const n = 400, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
@@ -210,7 +214,7 @@ function unlockAudio(){
   const a = audioEl();
   if (!a.paused) return;
   silentUrl = silentUrl || silentWav();
-  a.src = silentUrl; a.play().then(() => { unlocked = true; }).catch(() => {});
+  a.src = silentUrl; a.play().then(() => { if (!unlocked) dlog("소리 권한 풀림"); unlocked = true; }).catch(e => dlog("권한 풀기 실패 " + (e && e.name)));
   if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
   if (TTS && !unlocked && IOS) { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; TTS.speak(u); } catch (e) {} }
 }
@@ -230,17 +234,19 @@ async function azureSpeak(text){
     const cfg = window.MONEYBOOK_CONFIG || {};
     const res = await fetch(cfg.supabaseUrl + "/functions/v1/ai", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok, apikey: cfg.supabaseAnonKey }, body: JSON.stringify({ mode: "tts", text, voice: azVoice }) });
     if (!res.ok) { const j = await res.json().catch(() => ({})); const err = new Error(j.error || "Azure 음성을 받지 못했어요"); err.code = res.status; throw err; }
-    url = URL.createObjectURL(await res.blob()); azCache.set(k, url);
+    const blob = await res.blob(); dlog(`Azure 음성 받음 ${Math.round(blob.size / 1024)}KB ${blob.type}`);
+    url = URL.createObjectURL(blob); azCache.set(k, url);
     if (azCache.size > 40) { const [fk, fu] = azCache.entries().next().value; URL.revokeObjectURL(fu); azCache.delete(fk); }
   }
   azState = "ok";
   const a = audioEl(); stopAudio(); await toSpeaker(); a.src = url;
   if (audioCtx && audioCtx.state === "suspended") { try { await audioCtx.resume(); } catch (e) {} }
   return new Promise((res, rej) => {
-    a.onplaying = () => setState("speaking");
-    a.onended = () => { if (J.state === "speaking") setState("idle"); res(); };
-    a.onerror = () => rej(new Error("재생 실패"));
-    a.play().catch(e => { if (e && e.name === "NotAllowedError") { tapToHear(url); res(); } else rej(new Error(`재생 실패 (${e && e.name || "?"})`)); });
+    dlog(`재생 시도 · 세션 ${navigator.audioSession ? navigator.audioSession.type : "없음"} · 볼륨 ${a.volume} · 음소거 ${a.muted}`);
+    a.onplaying = () => { dlog("재생 시작"); setState("speaking"); };
+    a.onended = () => { dlog("재생 끝 " + (a.duration || 0).toFixed(1) + "초"); if (J.state === "speaking") setState("idle"); res(); };
+    a.onerror = () => { dlog("재생 오류 " + (a.error && a.error.code)); rej(new Error("재생 실패")); };
+    a.play().catch(e => { dlog("play 거부 " + (e && e.name)); if (e && e.name === "NotAllowedError") { tapToHear(url); res(); } else rej(new Error(`재생 실패 (${e && e.name || "?"})`)); });
   });
 }
 // 소리 내 읽기 전 다듬기: 이름·약어를 한 글자씩 읽지 않게 (ECHO·E.C.H.O. → 에코, 예전 J.A.R.V.I.S.도 에코로)
@@ -260,6 +266,7 @@ function speak(text){
     if (azVoice && azState !== "off" && H() && H().S.user) {
       try { await azureSpeak(text); res(); return; }
       catch (e) {
+        dlog("Azure 실패 → 브라우저 목소리: " + e.message);
         if (e.code === 501) { azState = "off"; paintVoices(); }
         else if (!azWarned) { azWarned = true; H().toast(`${e.message} · 브라우저 목소리로 읽어요`); }
         if (J.state === "speaking") setState("idle");
@@ -360,6 +367,15 @@ function context(){
 }
 async function handle(text){
   const C = H();
+  if (/^(소리|음성|목소리)\s*(진단|테스트)/.test(text.trim())) { // 소리 진단
+    clearInterval(J.typing); stopListen(); $j("#jv-user").textContent = text; $j("#jv-acts").innerHTML = "";
+    const info = [`기기 ${IOS ? "iOS/iPadOS" : "기타"} · 앱모드 ${matchMedia("(display-mode: standalone)").matches ? "홈화면" : "브라우저"}`, `세션 ${navigator.audioSession ? navigator.audioSession.type : "지원 안 함"} · 권한 ${unlocked ? "풀림" : "아직"} · 음소거버튼 ${J.muted ? "켜짐" : "꺼짐"}`, `목소리 ${azVoice ? "Azure " + azVoice : voice ? voice.name : "없음"} · Azure ${azState}`];
+    $j("#jv-ai").textContent = [...info, "— 최근 기록 —", ...DLOG].join("\n"); $j("#jv-ai").style.whiteSpace = "pre-line";
+    await speak("소리 테스트입니다. 이 말이 들리시나요?");
+    $j("#jv-ai").textContent = [...info, "— 최근 기록 —", ...DLOG].join("\n");
+    return;
+  }
+  $j("#jv-ai").style.whiteSpace = "";
   stopListen(); J.lastText = text; $j("#jv-user").textContent = text; $j("#jv-acts").innerHTML = ""; J.undo = null;
   if (!C || !C.S.user) { setState("error"); typeOut($j("#jv-ai"), "먼저 로그인해 주세요."); return; }
   setState("thinking"); typeOut($j("#jv-ai"), "분석 중입니다…", 30);
