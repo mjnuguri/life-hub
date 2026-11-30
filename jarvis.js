@@ -81,7 +81,7 @@ function startLoop(){
     J.level += (target + (J.state === "listening" || J.state === "speaking" ? J.pulse || 0 : 0) - J.level) * .08;
     J.pulse = (J.pulse || 0) * .9;
     if (!J.analyser && J.state === "speaking" && J.audio && !J.audio.paused) J.pulse = .25 + Math.random() * .4;
-    if (J.analyser && J.state === "speaking" && J.audio && !J.audio.paused) { J.analyser.getByteTimeDomainData(J.abuf); let sum = 0; for (const v of J.abuf) sum += (v - 128) * (v - 128); J.pulse = Math.min(.9, Math.sqrt(sum / J.abuf.length) / 40); }
+    if (J.analyser && J.state === "speaking" && (J.ctxPlaying || (J.audio && !J.audio.paused))) { J.analyser.getByteTimeDomainData(J.abuf); let sum = 0; for (const v of J.abuf) sum += (v - 128) * (v - 128); J.pulse = Math.min(.9, Math.sqrt(sum / J.abuf.length) / 40); }
     ctx.clearRect(0, 0, W, W);
     const base = W * .3, time = reduce ? 0 : t / 1000;
     for (let i = 0; i < N; i++) {
@@ -192,17 +192,43 @@ const BOOST = 6; // 아이패드 증폭 배수
 function audioEl(){
   if (J.audio) return J.audio;
   const a = new Audio(); a.preload = "auto"; a.setAttribute("playsinline", ""); J.audio = a;
-  if (IOS && !IPAD) return a;
-  try { const AC = window.AudioContext || window.webkitAudioContext; audioCtx = new AC(); const src = audioCtx.createMediaElementSource(a), an = audioCtx.createAnalyser(); an.fftSize = 256;
-    let out = src;
-    if (IPAD) { // 아이패드는 마이크를 한 번 쓰면 시스템이 소리를 크게 줄여요 → 압축 + 증폭 + 리미터로 키워요
-      const comp = audioCtx.createDynamicsCompressor(); comp.threshold.value = -32; comp.knee.value = 12; comp.ratio.value = 8; comp.attack.value = .003; comp.release.value = .2;
-      const gain = audioCtx.createGain(); gain.gain.value = BOOST; J.gain = gain;
-      const lim = audioCtx.createDynamicsCompressor(); lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .1;
-      src.connect(comp); comp.connect(gain); gain.connect(lim); out = lim;
-    }
-    out.connect(an); an.connect(audioCtx.destination); J.analyser = an; J.abuf = new Uint8Array(an.fftSize); } catch (e) { dlog("증폭 연결 실패 " + e.message); }
+  if (IOS) return a;
+  try { const AC = window.AudioContext || window.webkitAudioContext; audioCtx = new AC(); const src = audioCtx.createMediaElementSource(a), an = audioCtx.createAnalyser(); an.fftSize = 256; src.connect(an); an.connect(audioCtx.destination); J.analyser = an; J.abuf = new Uint8Array(an.fftSize); } catch (e) {}
   return a;
+}
+// 아이패드: <audio> 재생은 권한이 자주 막히고(NotAllowedError), 마이크를 쓴 뒤엔 소리가 아주 작아져요.
+// → 웹 오디오로 직접 재생(화면을 한 번 누르면 계속 허용) + 압축·증폭·리미터로 크게
+let ctxIn = null;
+const bufCache = new Map();
+function ctxOut(){
+  if (ctxIn) return ctxIn;
+  const AC = window.AudioContext || window.webkitAudioContext; audioCtx = audioCtx || new AC();
+  const comp = audioCtx.createDynamicsCompressor(); comp.threshold.value = -32; comp.knee.value = 12; comp.ratio.value = 8; comp.attack.value = .003; comp.release.value = .2;
+  const gain = audioCtx.createGain(); gain.gain.value = BOOST; J.gain = gain;
+  const lim = audioCtx.createDynamicsCompressor(); lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .1;
+  const an = audioCtx.createAnalyser(); an.fftSize = 256;
+  comp.connect(gain); gain.connect(lim); lim.connect(an); an.connect(audioCtx.destination); J.analyser = an; J.abuf = new Uint8Array(an.fftSize);
+  return ctxIn = comp;
+}
+function unlockCtx(){
+  try { ctxOut(); sess("playback");
+    if (audioCtx.state !== "running") {
+      audioCtx.resume().then(() => dlog("오디오 켜짐")).catch(e => dlog("오디오 켜기 실패 " + (e && e.name)));
+      const b = audioCtx.createBuffer(1, 1, 22050), src = audioCtx.createBufferSource(); src.buffer = b; src.connect(audioCtx.destination); src.start(0);
+    }
+  } catch (e) { dlog("오디오 준비 실패 " + e.message); }
+}
+async function ctxPlay(url){
+  const inN = ctxOut(); sess("playback");
+  if (audioCtx.state !== "running") { try { await audioCtx.resume(); } catch (e) {} }
+  dlog(`재생 시도(웹오디오 · 증폭 ${BOOST}배) · 세션 ${navigator.audioSession ? navigator.audioSession.type : "없음"} · 오디오 ${audioCtx.state}`);
+  if (audioCtx.state !== "running") { tapToHear(url); return; }
+  let buf = bufCache.get(url);
+  if (!buf) { const ab = await (await fetch(url)).arrayBuffer(); buf = await new Promise((ok, no) => audioCtx.decodeAudioData(ab, ok, no)); bufCache.set(url, buf); if (bufCache.size > 20) bufCache.delete(bufCache.keys().next().value); }
+  stopAudio();
+  const src = audioCtx.createBufferSource(); src.buffer = buf; src.connect(inN); J.srcNode = src; J.ctxPlaying = true;
+  setState("speaking"); dlog("재생 시작 " + buf.duration.toFixed(1) + "초");
+  return new Promise(res => { src.onended = () => { J.ctxPlaying = false; if (J.srcNode === src) J.srcNode = null; if (J.state === "speaking") setState("idle"); res(); }; src.start(); });
 }
 // iPadOS·iOS 16.4+: 소리 세션을 '재생'으로 바꿔야 무음 모드(제어 센터 종 모양)에서도 들려요. 듣기 전엔 다시 '자동'으로.
 function sess(t){ try { if (navigator.audioSession && navigator.audioSession.type !== t) { navigator.audioSession.type = t; return true; } } catch (e) {} return false; }
@@ -228,14 +254,14 @@ function unlockAudio(){
   if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
   if (TTS && !unlocked && IOS) { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; TTS.speak(u); } catch (e) {} }
 }
-["touchend", "pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, () => { if (!unlocked || IOS) unlockAudio(); }, { capture: true, passive: true }));
+["touchend", "pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, () => { if (IPAD) unlockCtx(); else if (!unlocked || IOS) unlockAudio(); }, { capture: true, passive: true }));
 function tapToHear(url){ // 재생이 막혔을 때: 한 번 누르면 바로 들려줘요
   J.pendingAudio = url; const box = $j("#jv-acts"); if (!box) return;
   box.querySelector("[data-jv=hear]")?.remove();
   box.insertAdjacentHTML("afterbegin", `<button class="btn sm" data-jv="hear">🔊 눌러서 듣기</button>`);
   setState("idle", "TAP TO HEAR");
 }
-function stopAudio(){ if (J.audio) { J.audio.pause(); J.audio.onended = null; } }
+function stopAudio(){ if (J.audio) { J.audio.pause(); J.audio.onended = null; } if (J.srcNode) { const n = J.srcNode; J.srcNode = null; J.ctxPlaying = false; n.onended = null; try { n.stop(); } catch (e) {} } }
 async function azureSpeak(text){
   const C = H(), k = azVoice + "|" + text;
   let url = azCache.get(k);
@@ -249,6 +275,7 @@ async function azureSpeak(text){
     if (azCache.size > 40) { const [fk, fu] = azCache.entries().next().value; URL.revokeObjectURL(fu); azCache.delete(fk); }
   }
   azState = "ok";
+  if (IPAD) return ctxPlay(url);
   const a = audioEl(); stopAudio(); await toSpeaker(); a.src = url;
   if (audioCtx && audioCtx.state === "suspended") { try { await audioCtx.resume(); } catch (e) {} }
   return new Promise((res, rej) => {
@@ -379,7 +406,7 @@ async function handle(text){
   const C = H();
   if (/^(소리|음성|목소리)\s*(진단|테스트)/.test(text.trim())) { // 소리 진단
     clearInterval(J.typing); stopListen(); $j("#jv-user").textContent = text; $j("#jv-acts").innerHTML = "";
-    const info = [`기기 ${IOS ? "iOS/iPadOS" : "기타"} · 앱모드 ${matchMedia("(display-mode: standalone)").matches ? "홈화면" : "브라우저"}`, `세션 ${navigator.audioSession ? navigator.audioSession.type : "지원 안 함"} · 권한 ${unlocked ? "풀림" : "아직"} · 음소거버튼 ${J.muted ? "켜짐" : "꺼짐"}`, `목소리 ${azVoice ? "Azure " + azVoice : voice ? voice.name : "없음"} · Azure ${azState}`];
+    const info = [`기기 ${IOS ? "iOS/iPadOS" : "기타"} · 앱모드 ${matchMedia("(display-mode: standalone)").matches ? "홈화면" : "브라우저"}`, `세션 ${navigator.audioSession ? navigator.audioSession.type : "지원 안 함"} · ${IPAD ? "아이패드 웹오디오 " + (audioCtx ? audioCtx.state : "준비 전") : "권한 " + (unlocked ? "풀림" : "아직")} · 음소거버튼 ${J.muted ? "켜짐" : "꺼짐"}`, `목소리 ${azVoice ? "Azure " + azVoice : voice ? voice.name : "없음"} · Azure ${azState}`];
     $j("#jv-ai").textContent = [...info, "— 최근 기록 —", ...DLOG].join("\n"); $j("#jv-ai").style.whiteSpace = "pre-line";
     await speak("소리 테스트입니다. 이 말이 들리시나요?");
     $j("#jv-ai").textContent = [...info, "— 최근 기록 —", ...DLOG].join("\n");
@@ -618,7 +645,7 @@ document.addEventListener("click", async e => {
     case "close": closeJarvis(); break;
     case "dash": closeJarvis(); break;
     case "mic": listen(); break;
-    case "hear": { const a = audioEl(); b.remove(); sess("playback"); if (J.pendingAudio) { a.src = J.pendingAudio; a.onplaying = () => setState("speaking"); a.onended = () => { if (J.state === "speaking") setState("idle"); }; a.play().catch(() => {}); } break; }
+    case "hear": { b.remove(); if (IPAD) { unlockCtx(); if (J.pendingAudio) ctxPlay(J.pendingAudio); break; } const a = audioEl(); sess("playback"); if (J.pendingAudio) { a.src = J.pendingAudio; a.onplaying = () => setState("speaking"); a.onended = () => { if (J.state === "speaking") setState("idle"); }; a.play().catch(() => {}); } break; }
     case "bedsave": saveBedtime(); break;
     case "geo": store.set("geo", null); wxCache = null; { const g = await myCoords(); b.remove(); if (g === SEOUL) typeOut($j("#jv-ai"), "위치 권한이 없어 서울 기준으로 알려드립니다. 브라우저 설정에서 위치를 허용해 주세요."); else handle("오늘 날씨 알려줘"); } break;
     case "undo": if (J.undo) { const u = J.undo; J.undo = null; await u(); b.remove(); typeOut($j("#jv-ai"), "방금 실행한 작업을 취소했습니다."); speak("취소했습니다."); } break;
