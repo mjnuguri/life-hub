@@ -689,7 +689,7 @@ function wakePill(){
   el.hidden = !show;
   const st = !W.on ? "off" : W.err ? "err" : W.heard ? "heard" : W.alive ? "on" : "wait";
   el.dataset.st = st;
-  el.innerHTML = `<i></i><span>${{ off: "'에코' 호출 꺼짐", on: "'에코'라고 불러 보세요", heard: "듣고 있어요…", wait: "호출 대기 준비 중…", err: W.err }[st]}</span>`;
+  el.innerHTML = `<i></i><span>${{ off: "🎙 '에코' 호출 꺼짐 · 눌러서 켜기", on: "'에코'라고 불러 보세요 · 눌러서 끄기", heard: "듣고 있어요…", wait: "호출 대기 준비 중…", err: W.err }[st]}</span>`;
   el.title = W.on ? "누르면 호출어 듣기를 꺼요" : "누르면 '에코'라고 불러서 깨울 수 있어요 (마이크 사용)";
   el.setAttribute("aria-pressed", String(W.on));
 }
@@ -745,8 +745,8 @@ document.addEventListener("click", e => {
   if (W.on && (W.needTap || !W.alive)) { W.needTap = false; W.err = ""; W.fails = 0; stopWake(); startWake(); return; } // 누른 순간에 바로 시작(아이패드)
   toggleWake();
 });
-// 아이폰·아이패드는 마이크를 켤 때마다 '마이크 접근' 허용 창을 띄워요 → 앱을 열거나 돌아올 때 저절로 켜지 않고, 알약을 눌렀을 때만 켜요
-const autoWake = () => { if (IOS && W.on) { stopWake(); needTap(); } else resumeWake(); };
+// 호출 대기를 켜 두면 앱을 열거나 돌아올 때 자동으로 다시 들어요. 끄고 싶을 땐 아래 알약을 눌러요(기기마다 기억).
+const autoWake = () => resumeWake();
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") autoWake(); else stopWake(); });
 window.addEventListener("hub:login", () => { wakePill(); autoWake(); });
 setTimeout(() => { wakePill(); autoWake(); }, 600);
