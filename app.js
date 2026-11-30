@@ -508,6 +508,7 @@ function render(){
   const needAuth = sb && !S.user && S.booted;
   $("#app").hidden = !!needAuth; $("#authRoot").innerHTML = needAuth ? viewAuth() : "";
   if (needAuth) return;
+  if (window.Standby && window.Standby.on) { $("#gnav").innerHTML = ""; $("#main").innerHTML = window.Standby.html(); window.Standby.after(); return; } // 옆 화면용 스탠바이(?mode=standby)
   renderNav();
   $("#main").innerHTML = ({ dash: viewDash, cal: viewCal, notes: viewNotes }[S.view] || viewDash)();
 }

@@ -1,5 +1,5 @@
-const VERSION = "hub-v33";
-const ASSETS = ["./","./index.html","./style.css","./app.js","./jarvis.js","./config.js","./vendor/supabase.js","./manifest.json","./icons/icon-180.png","./icons/icon-192.png","./icons/favicon-32.png"];
+const VERSION = "hub-v34";
+const ASSETS = ["./","./index.html","./style.css","./app.js","./jarvis.js","./standby.js","./config.js","./vendor/supabase.js","./manifest.json","./icons/icon-180.png","./icons/icon-192.png","./icons/favicon-32.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
