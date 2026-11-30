@@ -7,7 +7,7 @@
 // 이 파일이 최신 원본이에요 (Money📖·Home Bar🍸·Career & Study·Home & Living·Play & Hobby·Life Hub 공용). 배포: life-hub 폴더에서
 //   npx supabase@2 functions deploy ai --project-ref qydxvhydponohecpkfks --use-api
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { fx as liveFx, stock as liveStock, searchItems, type Item } from "./live.ts";
+import { fx as liveFx, stock as liveStock, searchItems, sportsSchedule, type Item } from "./live.ts";
 
 const ZAI_URL = "https://api.z.ai/api/paas/v4/chat/completions";
 const FALLBACK_MODEL = "glm-5.3";
@@ -539,11 +539,11 @@ intent는 다음 중 하나:
 - open_app: 앱 열기. params {"app":"money"|"bar"|"career"|"living"|"hobby"|"calendar"|"notes"|"dashboard"} (가계부=money, 홈바=bar, 커리어·공부·면접=career, 냉장고·살림=living, 노래방·게임·와일드리프트=hobby)
 - weather: 날씨·기온·비·눈·미세먼지·우산·옷차림 질문. params {"place":"말한 도시·지역 이름(예: 부산, 강남), 말 안 했으면 \"\"", "when":"now"|"today"|"tomorrow"|"YYYY-MM-DD"} (실제 날씨는 앱이 조회해서 답하니 reply는 비워도 됨)
 - news: 뉴스·최근 소식·이슈 (예: 오늘 주요 뉴스, 삼성전자 소식). params {"query":"검색어, 특정 주제 없으면 \"주요 뉴스\""}
-- sports: 경기 결과·스코어·순위·경기 일정. params {"query":"팀·리그 이름 + 경기 결과 (예: \"LG 트윈스 경기 결과\", \"손흥민 경기\")"}
+- sports: 경기 일정·다음 경기·경기 결과·스코어. params {"query":"한국어 검색어 (예: \"LG 트윈스 경기 결과\")", "want":"next"(일정·다음 경기)|"last"(결과·스코어), "team_en":"영문 공식 팀 이름 (예: Manchester United, Tottenham Hotspur, Los Angeles Lakers, Los Angeles Dodgers). 선수 이름이면 소속팀", "league":"ESPN 리그 코드: eng.1(프리미어리그) esp.1(라리가) ger.1(분데스리가) ita.1(세리에A) fra.1(리그1) uefa.champions(챔스) usa.1(MLS) kor.1(K리그1) nba mlb nfl nhl. KBO·V리그 등 목록에 없으면 \"\"", "name":"사용자가 부른 한국어 팀 이름"}
 - web_search: 최신 정보가 필요한 그 밖의 질문 (새로 생긴 가게, 최근 출시 제품, 행사·공연 일정, 인물 근황, 요즘 유행). params {"query":"검색어"}
 - fx: 환율·환전 계산. params {"base":"통화 코드(USD, JPY, EUR…)", "quote":"KRW 등", "amount":숫자|null}
 - stock: 주가·시세. params {"symbol":"야후 파이낸스 티커 (코스피 6자리.KS 예: 삼성전자 005930.KS, 코스닥은 .KQ, 미국은 AAPL·TSLA·NVDA, 지수는 ^KS11 코스피·^KQ11 코스닥·^IXIC 나스닥·^GSPC S&P500)", "name":"회사·지수 이름"}
-- chat: 그 밖의 모든 질문·잡담·추천 (오늘 뭐 먹을지, 점심 메뉴, 데이트 장소, 영화, 상식, 간단한 계산·번역, 기분 상담 등). 일반 지식으로 친절하게 바로 답해. "확인할 수 없다", "모른다"로 피하지 말고 구체적으로 추천해 (메뉴 추천이면 2~3개 + 한 줄 이유). [현재 날씨]가 있으면 날씨에 맞춰 추천해 (비 오면 국물, 더우면 시원한 것). 실시간 정보가 필요하면 chat 대신 news·sports·web_search·fx·stock을 골라.
+- chat: 그 밖의 모든 질문·잡담·추천 (오늘 뭐 먹을지, 점심 메뉴, 데이트 장소, 영화, 상식, 간단한 계산·번역, 기분 상담 등). 일반 지식으로 친절하게 바로 답해. "확인할 수 없다", "모른다"로 피하지 말고 구체적으로 추천해 (메뉴 추천이면 2~3개 + 한 줄 이유). [현재 날씨]가 있으면 날씨에 맞춰 추천해 (비 오면 국물, 더우면 시원한 것). 실시간 정보가 필요하면 chat 대신 news·sports·web_search·fx·stock을 골라. chat의 reply에 "찾아보겠습니다", "검색해 보겠습니다"처럼 나중에 하겠다는 말은 절대 쓰지 마 (그럴 땐 web_search를 골라).
 상대 날짜("내일", "다음 주 금요일", "오후 3시")는 [지금] 기준으로 절대값으로 바꿔.
 reply: 차분하고 다정한 비서 말투(존댓말, "~입니다", "~해요"도 자연스럽게)로 1~3문장, 소리 내 읽기 좋게 이모지·기호·영문 약어 없이. 자기 이름은 한글로 "에코"라고 써 (자비스·JARVIS라고 하지 마). 기록·조회 의도는 짧게 확인 문장만.
 JSON 하나만 출력: {"intent":"","params":{},"reply":""}
@@ -551,6 +551,11 @@ JSON 하나만 출력: {"intent":"","params":{},"reply":""}
 [명령] ${text}`;
   const { result, error, status } = await askJson(key, FLASH(), prompt, 4000);
   if (!result || !JARVIS_INTENTS.includes(result.intent)) return json({ error: "명령을 이해하지 못했어요. 다시 말씀해 주세요.", status, detail: error, raw: result }, 502);
+  // 안전장치: 실시간 정보가 필요한데 chat으로 "찾아보겠습니다"만 답하면 검색으로 돌려요
+  if (result.intent === "chat" && /찾아(보|드리)|검색해|확인해\s*보겠|알아보겠|조회해/.test(String(result.reply || ""))) {
+    result.intent = /경기|일정|스코어|결과|vs|대\s*\d/.test(text) ? "sports" : /뉴스|소식/.test(text) ? "news" : "web_search";
+    result.params = { query: text, want: /결과|스코어|이겼|졌/.test(text) ? "last" : "next" };
+  }
   return json({ result: { intent: result.intent, params: result.params || {}, reply: clip(result.reply, 600) } });
 }
 
@@ -590,6 +595,10 @@ async function live(key: string, body: any) {
     if (kind === "fx") return json({ error: "환율을 가져오지 못했어요", detail: String(e) }, 502);
     // 주가를 못 가져오면 뉴스 검색으로 대신
     body.query = `${clip(body.name || body.symbol, 30)} 주가`;
+  }
+  if (kind === "sports" && body.team_en && body.league) {
+    try { return json({ ...(await sportsSchedule(clip(body.team_en, 60), clip(body.league, 20), body.want === "last" ? "last" : "next", clip(body.name, 30))), provider: "ESPN" }); }
+    catch (_) { /* 못 찾으면 뉴스 검색으로 */ }
   }
   const query = clip(body.query, 80).trim();
   const { items, provider } = await searchItems(kind === "search" ? "search" : "news", query).catch(() => ({ items: [] as Item[], provider: "" }));

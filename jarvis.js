@@ -435,7 +435,7 @@ async function run(intent, p, reply){
     case "news": case "sports": case "web_search": case "fx": case "stock": {
       const kind = intent === "web_search" ? "search" : intent;
       try {
-        const j = await C.ai({ mode: "live", kind, question: J.lastText || "", query: p.query || "", base: p.base, quote: p.quote, amount: p.amount, symbol: p.symbol, name: p.name });
+        const j = await C.ai({ mode: "live", kind, question: J.lastText || "", query: p.query || J.lastText || "", base: p.base, quote: p.quote, amount: p.amount, symbol: p.symbol, name: p.name, team_en: p.team_en, league: p.league, want: p.want });
         const acts = (j.sources || []).filter(x => /^https?:\/\//.test(x.link || "")).slice(0, 3).map(x => `<a class="btn sm ghost" href="${esc(x.link)}" target="_blank" rel="noopener">🔗 ${esc((x.source || x.title || "출처").slice(0, 18))}</a>`).join("");
         return { say: j.say || "정보를 찾지 못했습니다.", acts };
       } catch (e) { return { say: "실시간 정보를 가져오지 못했습니다. 잠시 후 다시 물어봐 주세요." }; }

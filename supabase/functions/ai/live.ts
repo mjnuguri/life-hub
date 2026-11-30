@@ -70,3 +70,46 @@ export async function stock(symbol: string, name = "") {
   const label = name || m.longName || m.shortName || symbol;
   return { say: `${label} 주가는 ${open ? "지금" : `${t.getUTCMonth() + 1}월 ${t.getUTCDate()}일 마감 기준`} ${num(p, m.currency === "KRW" ? 0 : 2)}${cur}이고, 전일보다 ${Math.abs(ch).toFixed(2)}퍼센트 ${ch > 0.005 ? "올랐습니다" : ch < -0.005 ? "내렸습니다" : "변동이 거의 없습니다"}.`, sources: [{ title: `${label} 시세 (Yahoo Finance)`, link: `https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}` }] };
 }
+
+// ---- 경기 일정·결과: ESPN 공개 데이터 (무료·키 없음) — 축구 주요 리그·챔스, NBA, MLB, NFL, NHL ----
+const SPORT_PATH: Record<string, string> = { nba: "basketball/nba", wnba: "basketball/wnba", mlb: "baseball/mlb", nfl: "football/nfl", nhl: "hockey/nhl" };
+const sportPath = (league: string) => SPORT_PATH[league] || `soccer/${league}`;
+const DOWK = ["일", "월", "화", "수", "목", "금", "토"];
+function kTime(iso: string) {
+  const x = new Date(Date.parse(iso) + 9 * 3600e3), h = x.getUTCHours(), m = x.getUTCMinutes();
+  const part = h === 0 ? "밤" : h < 6 ? "새벽" : h < 12 ? "오전" : h < 18 ? "오후" : "밤";
+  const day = `${x.getUTCMonth() + 1}월 ${x.getUTCDate()}일 ${DOWK[x.getUTCDay()]}요일`;
+  return h === 0 ? `${day} 0시${m ? ` ${m}분` : ""}` : `${day} ${part} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`;
+}
+export async function sportsSchedule(team: string, league: string, want: "next" | "last", label = "") {
+  team = String(team || "").trim(); league = String(league || "eng.1").trim().toLowerCase();
+  if (!team) throw new Error("팀 이름 없음");
+  const base = `https://site.api.espn.com/apis/site/v2/sports/${sportPath(league)}`;
+  const H = { headers: { ...UA, Accept: "application/json" } };
+  const tj = await (await timed(`${base}/teams`, H)).json();
+  const teams = tj?.sports?.[0]?.leagues?.[0]?.teams?.map((t: { team: Record<string, string> }) => t.team) || [];
+  const q = team.toLowerCase();
+  const t = teams.find((x: Record<string, string>) => [x.displayName, x.shortDisplayName, x.name, x.nickname, x.abbreviation].some((v) => v && v.toLowerCase() === q))
+    || teams.find((x: Record<string, string>) => [x.displayName, x.shortDisplayName, x.location].some((v) => v && (v.toLowerCase().includes(q) || q.includes(v.toLowerCase()))));
+  if (!t) throw new Error("팀을 찾지 못함");
+  const sj = await (await timed(`${base}/teams/${t.id}/schedule${want === "next" && !SPORT_PATH[league] ? "?fixture=true" : ""}`, H)).json();
+  // deno-lint-ignore no-explicit-any
+  const evs: any[] = (sj.events || []).slice().sort((a: { date: string }, b: { date: string }) => Date.parse(a.date) - Date.parse(b.date));
+  const now = Date.now();
+  // deno-lint-ignore no-explicit-any
+  const opp = (e: any) => { const cs = e.competitions?.[0]?.competitors || []; const me = cs.find((c: any) => c.team?.id === t.id) || {}; const ot = cs.find((c: any) => c.team?.id !== t.id) || {}; return { me, ot, home: me.homeAway === "home" }; };
+  // deno-lint-ignore no-explicit-any
+  const score = (c: any) => typeof c.score === "object" ? c.score?.displayValue : c.score;
+  const name = label || t.displayName;
+  if (want === "next") {
+    const up = evs.filter((e) => Date.parse(e.date) > now - 3 * 3600e3).slice(0, 3);
+    if (!up.length) return { say: `${name}의 예정된 경기를 찾지 못했습니다.`, sources: [] };
+    const parts = up.map((e, i) => { const { ot, home } = opp(e); return `${kTime(e.date)} ${ot.team?.displayName || "상대 미정"} 상대 ${home ? "홈" : "원정"} 경기`; });
+    return { say: `${name}의 다음 경기는 ${parts[0]}입니다.${parts.length > 1 ? ` 이어서 ${parts.slice(1).join(", ")}가 있습니다.` : ""} 시간은 한국 시간 기준입니다.`, sources: [{ title: `${name} 일정 (ESPN)`, link: `https://www.espn.com/${SPORT_PATH[league] ? league : "soccer"}/team/fixtures/_/id/${t.id}` }] };
+  }
+  const done = evs.filter((e) => Date.parse(e.date) < now && e.competitions?.[0]?.status?.type?.completed !== false).slice(-3).reverse();
+  if (!done.length) return { say: `${name}의 최근 경기 결과를 찾지 못했습니다.`, sources: [] };
+  const parts = done.map((e, i) => { const { me, ot, home } = opp(e); const a = Number(score(me)), b = Number(score(ot)); const res = isNaN(a) || isNaN(b) ? "" : a > b ? "승리" : a < b ? "패배" : "무승부";
+    return `${kTime(e.date).replace(/ (새벽|오전|오후|밤) .*/, "")} ${ot.team?.displayName || ""} 상대 ${home ? "홈" : "원정"} 경기 ${isNaN(a) ? "" : `${a}대 ${b} `}${res}`.trim(); });
+  return { say: `${name}의 최근 경기는 ${parts[0]}입니다.${parts.length > 1 ? ` 그 전에는 ${parts.slice(1).join(", ")}였습니다.` : ""}`, sources: [{ title: `${name} 결과 (ESPN)`, link: `https://www.espn.com/${SPORT_PATH[league] ? league : "soccer"}/team/results/_/id/${t.id}` }] };
+}

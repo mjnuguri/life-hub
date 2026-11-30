@@ -26,6 +26,7 @@
   - `weather`: Open-Meteo(무료·키 없음)로 현재/오늘/내일 날씨·비 시각·미세먼지. 위치는 말한 지역 → 저장된 내 위치(약 1km 단위) → 브라우저 위치 → 서울
   - `chat`: 메뉴 추천·상식·간단한 상담 등 일상 질문에 바로 답하고, 현재 날씨를 참고해 추천
   - `news`·`sports`·`web_search`: `ai` 함수 `live` 모드가 최신 기사·검색 결과를 가져와 GLM-5.3-Flash로 2~3문장 요약, HUD에 출처 링크. 네이버 검색 API(비밀값 `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`, 무료 하루 2만 5천 회)가 있으면 우선, 없으면 Google 뉴스 RSS
+  - `sports`: 축구 주요 리그·챔스·NBA·MLB·NFL·NHL 일정과 결과는 ESPN 공개 데이터(무료·키 없음)로 정확히, 그 밖(KBO 등)은 뉴스 검색으로
   - `fx`: 환율(open.er-api.com, 무료·키 없음) / `stock`: 주가(Yahoo Finance 시세, 무료·비공식 — 실패하면 뉴스로 대체). 코드는 `supabase/functions/ai/live.ts`
 
 ## 다른 앱 연동 (에코의 지출 기록 외에는 읽기 전용)
