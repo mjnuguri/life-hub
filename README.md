@@ -25,6 +25,8 @@
   - 기록한 작업은 HUD의 '실행 취소'로 되돌릴 수 있어요
   - `weather`: Open-Meteo(무료·키 없음)로 현재/오늘/내일 날씨·비 시각·미세먼지. 위치는 말한 지역 → 저장된 내 위치(약 1km 단위) → 브라우저 위치 → 서울
   - `chat`: 메뉴 추천·상식·간단한 상담 등 일상 질문에 바로 답하고, 현재 날씨를 참고해 추천
+  - `news`·`sports`·`web_search`: `ai` 함수 `live` 모드가 최신 기사·검색 결과를 가져와 GLM-5.3-Flash로 2~3문장 요약, HUD에 출처 링크. 네이버 검색 API(비밀값 `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`, 무료 하루 2만 5천 회)가 있으면 우선, 없으면 Google 뉴스 RSS
+  - `fx`: 환율(open.er-api.com, 무료·키 없음) / `stock`: 주가(Yahoo Finance 시세, 무료·비공식 — 실패하면 뉴스로 대체). 코드는 `supabase/functions/ai/live.ts`
 
 ## 다른 앱 연동 (에코의 지출 기록 외에는 읽기 전용)
 | 위젯 | 테이블·컬럼 |
@@ -39,4 +41,4 @@ Career에는 면접 날짜 컬럼이 따로 없어서, 상태가 `1차면접`·`
 ## AI 서버 함수
 `supabase/functions/ai/index.ts` (여섯 앱 공용, **이 폴더가 최신 원본**)
 - 배포: `npx supabase@2 functions deploy ai --project-ref qydxvhydponohecpkfks --use-api`
-- 이 앱의 모드: `hub_event_scan` (캡처 → 일정, GLM-5.3-Flash 비전), `hub_insight` (수면·환경 기록 → 최적 온습도·루틴 조합 브리핑), `jarvis` (음성 명령 → 의도·파라미터)
+- 이 앱의 모드: `live`(뉴스·검색·환율·주가), `tts`(Azure 음성), `hub_event_scan` (캡처 → 일정, GLM-5.3-Flash 비전), `hub_insight` (수면·환경 기록 → 최적 온습도·루틴 조합 브리핑), `jarvis` (음성 명령 → 의도·파라미터)
