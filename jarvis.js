@@ -80,6 +80,7 @@ function startLoop(){
     const target = { idle: .12, listening: .55, thinking: .3, speaking: .7, error: .2 }[J.state] || .12;
     J.level += (target + (J.state === "listening" || J.state === "speaking" ? J.pulse || 0 : 0) - J.level) * .08;
     J.pulse = (J.pulse || 0) * .9;
+    if (!J.analyser && J.state === "speaking" && J.audio && !J.audio.paused) J.pulse = .25 + Math.random() * .4;
     if (J.analyser && J.state === "speaking" && J.audio && !J.audio.paused) { J.analyser.getByteTimeDomainData(J.abuf); let sum = 0; for (const v of J.abuf) sum += (v - 128) * (v - 128); J.pulse = Math.min(.9, Math.sqrt(sum / J.abuf.length) / 40); }
     ctx.clearRect(0, 0, W, W);
     const base = W * .3, time = reduce ? 0 : t / 1000;
@@ -181,11 +182,39 @@ function browserSpeak(text, res){
 // Azure 뉴럴 음성: 서버(ai 함수 tts 모드)에서 mp3를 받아 재생, 실제 소리 크기로 웨이브를 움직여요
 const azCache = new Map();
 let audioCtx = null;
+// 아이폰·아이패드: 무음 스위치를 켜 두면 Web Audio로 보낸 소리는 꺼져 버리고, 손으로 누르기 전엔 재생이 막혀요.
+// 그래서 iOS에선 오디오를 Web Audio에 연결하지 않고(웨이브는 흉내만), 처음 화면을 누를 때 재생 권한을 미리 풀어 둬요.
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 function audioEl(){
   if (J.audio) return J.audio;
-  const a = new Audio(); a.preload = "auto"; J.audio = a;
+  const a = new Audio(); a.preload = "auto"; a.setAttribute("playsinline", ""); J.audio = a;
+  if (IOS) return a;
   try { const AC = window.AudioContext || window.webkitAudioContext; audioCtx = new AC(); const src = audioCtx.createMediaElementSource(a), an = audioCtx.createAnalyser(); an.fftSize = 256; src.connect(an); an.connect(audioCtx.destination); J.analyser = an; J.abuf = new Uint8Array(an.fftSize); } catch (e) {}
   return a;
+}
+function silentWav(){ // 0.05초짜리 무음 WAV
+  const n = 400, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+}
+let silentUrl = null, unlocked = false;
+function unlockAudio(){
+  if (J.state === "speaking") return;
+  const a = audioEl();
+  if (!a.paused) return;
+  silentUrl = silentUrl || silentWav();
+  a.src = silentUrl; a.play().then(() => { unlocked = true; }).catch(() => {});
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+  if (TTS && !unlocked && IOS) { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; TTS.speak(u); } catch (e) {} }
+}
+["touchend", "pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, () => { if (!unlocked || IOS) unlockAudio(); }, { capture: true, passive: true }));
+function tapToHear(url){ // 재생이 막혔을 때: 한 번 누르면 바로 들려줘요
+  J.pendingAudio = url; const box = $j("#jv-acts"); if (!box) return;
+  box.querySelector("[data-jv=hear]")?.remove();
+  box.insertAdjacentHTML("afterbegin", `<button class="btn sm" data-jv="hear">🔊 눌러서 듣기</button>`);
+  setState("idle", "TAP TO HEAR");
 }
 function stopAudio(){ if (J.audio) { J.audio.pause(); J.audio.onended = null; } }
 async function azureSpeak(text){
@@ -206,7 +235,7 @@ async function azureSpeak(text){
     a.onplaying = () => setState("speaking");
     a.onended = () => { if (J.state === "speaking") setState("idle"); res(); };
     a.onerror = () => rej(new Error("재생 실패"));
-    a.play().catch(rej);
+    a.play().catch(e => { if (e && e.name === "NotAllowedError") { tapToHear(url); res(); } else rej(e); });
   });
 }
 // 소리 내 읽기 전 다듬기: 이름·약어를 한 글자씩 읽지 않게 (ECHO·E.C.H.O. → 에코, 예전 J.A.R.V.I.S.도 에코로)
@@ -558,6 +587,7 @@ document.addEventListener("click", async e => {
     case "close": closeJarvis(); break;
     case "dash": closeJarvis(); break;
     case "mic": listen(); break;
+    case "hear": { const a = audioEl(); b.remove(); if (J.pendingAudio) { a.src = J.pendingAudio; a.onplaying = () => setState("speaking"); a.onended = () => { if (J.state === "speaking") setState("idle"); }; a.play().catch(() => {}); } break; }
     case "bedsave": saveBedtime(); break;
     case "geo": store.set("geo", null); wxCache = null; { const g = await myCoords(); b.remove(); if (g === SEOUL) typeOut($j("#jv-ai"), "위치 권한이 없어 서울 기준으로 알려드립니다. 브라우저 설정에서 위치를 허용해 주세요."); else handle("오늘 날씨 알려줘"); } break;
     case "undo": if (J.undo) { const u = J.undo; J.undo = null; await u(); b.remove(); typeOut($j("#jv-ai"), "방금 실행한 작업을 취소했습니다."); speak("취소했습니다."); } break;
