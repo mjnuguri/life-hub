@@ -14,7 +14,7 @@ const J = { open: false, mini: false, state: "idle", muted: store.get("muted", f
 const APP_URL = { money: "../moneybook/", bar: "../homebar/", career: "../career-study/", living: "../home-living/", hobby: "../play-hobby/" };
 const APP_NAME = { money: "가계부", bar: "홈바", career: "커리어 앱", living: "홈 앤 리빙", hobby: "플레이 앤 하비", calendar: "캘린더", notes: "인박스", dashboard: "대시보드" };
 const MONEY_DEFAULT_CATS = [["food", "식비"], ["cafe", "카페·간식"], ["trans", "교통"], ["shop", "쇼핑"], ["home", "생활용품"], ["fun", "문화·여가"], ["health", "의료·건강"], ["gift", "경조사·선물"], ["etc", "기타"]].map(([id, name]) => ({ id, name }));
-const HINTS = ["오늘 날씨 어때?", "오늘 점심 뭐 먹지?", "오늘 쓸 수 있는 생활비 얼마야?", "방금 편의점에서 4,500원 현대카드로 썼어", "오늘 물 2L 마셨어", "오늘 컨디션 85점이야", "오늘 일정 알려줘", "내일 오후 3시에 강남역 약속 추가해 줘", "냉장고 재료로 야식 추천해 줘", "오늘 마실 하이볼 하나 추천해 줘", "가계부 열어줘"];
+const HINTS = ["좋은 아침", "우유 사기 할 일에 추가해 줘", "할 일 뭐 남았어?", "오늘 날씨 어때?", "오늘 점심 뭐 먹지?", "오늘 쓸 수 있는 생활비 얼마야?", "방금 편의점에서 4,500원 현대카드로 썼어", "오늘 물 2L 마셨어", "오늘 컨디션 85점이야", "오늘 일정 알려줘", "내일 오후 3시에 강남역 약속 추가해 줘", "냉장고 재료로 야식 추천해 줘", "오늘 마실 하이볼 하나 추천해 줘", "가계부 열어줘"];
 const STATUS = { idle: "STANDBY", listening: "LISTENING", thinking: "PROCESSING", speaking: "RESPONDING", error: "ATTENTION" };
 
 // ---------- 화면 ----------
@@ -33,7 +33,7 @@ function mount(){
     <div class="jv-say" aria-live="polite"><div class="jv-user" id="jv-user"></div><div class="jv-ai" id="jv-ai"></div><div class="jv-acts" id="jv-acts"></div></div>
     <form class="jv-input" id="jv-form" onsubmit="return false"><input id="jv-text" placeholder="말하거나 입력하세요 (Enter)" autocomplete="off"><button type="button" class="jv-ic" data-jv="mic" aria-label="음성 입력">🎙</button></form>
     <div class="jv-hints">${HINTS.map(h => `<button data-jvhint="${esc(h)}">${esc(h)}</button>`).join("")}</div>
-    <div class="jv-foot note"><label class="jv-vsel">🗣 <select id="jv-voice" aria-label="에코 목소리"></select></label><span>⌘K · ⌥Space · Esc</span><button class="jv-link" data-jv="dash" id="jv-dash">대시보드로 ›</button></div>
+    <div class="jv-foot note"><label class="jv-vsel">🗣 <select id="jv-voice" aria-label="에코 목소리"></select></label><label class="jv-vsel" title="그날 처음 에코를 부르면 날씨·일정·생활비·할 일을 먼저 알려줘요"><input type="checkbox" id="jv-brief" ${store.get("autoBrief", true) ? "checked" : ""}> 아침 브리핑</label><span>⌘K · ⌥Space · Esc</span><button class="jv-link" data-jv="dash" id="jv-dash">대시보드로 ›</button></div>
   </div>`;
   document.body.appendChild(el);
   paintMute(); paintVoices();
@@ -57,6 +57,7 @@ function openJarvis(opts = {}){
   $j("#jv-user").textContent = ""; $j("#jv-acts").innerHTML = "";
   if (!$j("#jv-ai").textContent) typeOut($j("#jv-ai"), greeting());
   setState("idle"); startLoop(); refreshVoices();
+  if (opts.brief !== false && shouldBrief()) { runBriefing().then(() => { if (J.open && opts.listen !== false) listen(); else armAutoClose(); }); return; }
   if (opts.listen !== false) listen(); else if (!opts.wake) $j("#jv-text").focus();
 }
 function closeJarvis(){
@@ -303,7 +304,7 @@ async function weatherSay(p){
     else say += c.apparent_temperature <= 0 ? " 많이 추우니 따뜻하게 입으세요." : c.apparent_temperature <= 8 ? " 쌀쌀하니 겉옷을 챙기세요." : c.apparent_temperature >= 30 ? " 더우니 물을 자주 드세요." : "";
     if (dust === "나쁨" || dust === "매우 나쁨") say += " 미세먼지가 나쁘니 마스크를 챙기세요.";
   } else {
-    say = `${idx === 1 ? "내일" : "모레"} ${josa(where, "은", "는")} ${WMO(d.weather_code[idx])}, 최고 ${degK(hi)}, 최저 ${degK(lo)}이고 비 올 확률은 ${rain}퍼센트입니다.${rain >= 50 ? " 우산을 챙기세요." : ""}`;
+    say = `${idx === 1 ? "내일" : "모레"}${where === "계신 곳" ? "은" : " " + josa(where, "은", "는")} ${WMO(d.weather_code[idx])}, 최고 ${degK(hi)}, 최저 ${degK(lo)}이고 비 올 확률은 ${rain}퍼센트입니다.${rain >= 50 ? " 우산을 챙기세요." : ""}`;
   }
   wxCache = null;
   return { say, acts: (g === SEOUL && !p.place) ? `<button class="btn sm ghost" data-jv="geo">📍 내 위치로 날씨 받기</button>` : "" };
@@ -330,6 +331,7 @@ async function handle(text){
   setState("thinking"); typeOut($j("#jv-ai"), "분석 중입니다…", 30);
   let r;
   const ctx = context(); ctx.weather = await Promise.race([weatherBrief(), new Promise(r => setTimeout(() => r(""), 1500))]);
+  ctx.history = recentTurns();
   try { r = (await C.ai({ mode: "jarvis", text, context: ctx })).result; }
   catch (e) { setState("error"); typeOut($j("#jv-ai"), e.message); speak(e.message); return; }
   let out;
@@ -337,9 +339,50 @@ async function handle(text){
   catch (e) { out = { say: `실행하지 못했습니다. ${e.message}` }; }
   typeOut($j("#jv-ai"), out.say);
   $j("#jv-acts").innerHTML = out.acts || "";
+  remember(text, r.intent, r.params, out.say);
   await speak(out.say);
   if (out.after) out.after();
   armAutoClose();
+}
+// 대화 기억: 직전 6턴을 15분 동안 기억해서 "그럼 그 전 경기는?", "내일은?" 같은 이어지는 질문을 알아들어요
+J.turns = [];
+function remember(user, intent, params, say){
+  J.turns.push({ at: Date.now(), user, intent, params, answer: String(say || "").slice(0, 220) });
+  J.turns = J.turns.slice(-6);
+}
+function recentTurns(){
+  const t = Date.now() - 15 * 60e3; J.turns = J.turns.filter(x => x.at > t);
+  return J.turns.map(({ user, intent, params, answer }) => ({ user, intent, params, answer }));
+}
+// ---- 아침 브리핑 ----
+async function briefingSay(){
+  const C = H(), S = C.S, parts = [], h = new Date().getHours();
+  parts.push(h < 12 ? "좋은 아침입니다." : h < 18 ? "오늘 하루 브리핑입니다." : "오늘 저녁 브리핑입니다.");
+  try { const g = store.get("geo", null) || SEOUL, { w, a } = await fetchWeather(g), c = w.current, d = w.daily;
+    const dust = dustGrade(a?.current?.pm10, a?.current?.pm2_5);
+    let ws = `날씨는 ${WMO(c.weather_code)}, 지금 ${degK(c.temperature_2m)}이고 오늘 최고 ${degK(d.temperature_2m_max[0])}, 최저 ${degK(d.temperature_2m_min[0])}입니다.`;
+    if (d.precipitation_probability_max[0] >= 50) ws += ` 비 올 확률이 ${d.precipitation_probability_max[0]}퍼센트라 우산을 챙기세요.`;
+    if (dust === "나쁨" || dust === "매우 나쁨") ws += ` 미세먼지가 ${dust}입니다.`;
+    parts.push(ws);
+  } catch (e) {}
+  const items = C.itemsIn(C.today(), C.today(), { ev: true, work: true, fixed: true, career: true });
+  parts.push(items.length ? `오늘 일정은 ${items.length}건, ${items.slice(0, 3).map(e => `${e.time ? spokenTime(e.time) + " " : ""}${e.title.replace(/^[^\w가-힣]+/u, "")}`).join(", ")}${items.length > 3 ? " 등" : ""}입니다.` : "오늘은 등록된 일정이 없습니다.");
+  const m = C.moneySummary(); if (m) parts.push(m.left < 0 ? `이번 달 생활비는 ${C.won(-m.left)} 초과했습니다.` : `오늘 쓸 수 있는 생활비는 ${C.won(m.perDay)}입니다.`);
+  const lv = C.livingSummary();
+  if (lv) { const soon = lv.urgent.filter(x => x.d >= 0); if (soon.length) parts.push(`${soon.slice(0, 3).map(x => x.name).join(", ")}${soon.length > 3 ? " 등" : ""}의 유통기한이 임박했습니다.`); }
+  const left = C.todayLog().routines.filter(r => !r.done); if (left.length) parts.push(`남은 루틴은 ${left.map(r => r.name).join(", ")}입니다.`);
+  const todos = S.notes.filter(n => n.kind === "todo" && !n.done); if (todos.length) parts.push(`할 일이 ${todos.length}개 있습니다. ${todos.slice(0, 2).map(n => n.body.split("\n")[0].slice(0, 30)).join(", ")}${todos.length > 2 ? " 등" : ""}입니다.`);
+  return parts.join(" ");
+}
+// 하루 첫 호출(명령 없이 열었을 때)에는 자동으로 브리핑부터
+const shouldBrief = () => store.get("autoBrief", true) && store.get("briefDay", "") !== H()?.today() && H()?.S.user;
+async function runBriefing(user = "오늘의 브리핑"){
+  const C = H(); store.set("briefDay", C.today());
+  $j("#jv-user").textContent = user; $j("#jv-acts").innerHTML = ""; setState("thinking"); typeOut($j("#jv-ai"), "브리핑을 준비하고 있습니다…", 30);
+  const say = await briefingSay();
+  typeOut($j("#jv-ai"), say); $j("#jv-acts").innerHTML = `<button class="btn sm ghost" data-jvopen="calendar">캘린더</button><button class="btn sm ghost" data-jvopen="notes">할 일</button>`;
+  remember(user, "briefing", {}, say);
+  await speak(say);
 }
 // '에코'로 불러서 열린 창은 답한 뒤 조용하면 저절로 닫히고 다시 호출어를 기다려요 (시리처럼)
 function armAutoClose(ms = 7000){
@@ -440,6 +483,24 @@ async function run(intent, p, reply){
         return { say: j.say || "정보를 찾지 못했습니다.", acts };
       } catch (e) { return { say: "실시간 정보를 가져오지 못했습니다. 잠시 후 다시 물어봐 주세요." }; }
     }
+    case "note_add": {
+      const kind = p.kind === "memo" ? "memo" : "todo";
+      const items = (Array.isArray(p.items) ? p.items : [p.items || p.body]).map(x => String(x || "").trim()).filter(Boolean).slice(0, 10);
+      if (!items.length) return { say: "무엇을 적을지 알아듣지 못했습니다. 다시 말씀해 주세요." };
+      const r = await sb.from("hub_notes").insert(items.map(body => ({ kind, body: body.slice(0, 2000) }))).select();
+      if (r.error) throw new Error(r.error.message);
+      S.notes.unshift(...r.data); C.cache(); C.render();
+      const ids = r.data.map(x => x.id);
+      J.undo = async () => { await sb.from("hub_notes").delete().in("id", ids); S.notes = S.notes.filter(n => !ids.includes(n.id)); C.cache(); C.render(); };
+      const open = S.notes.filter(n => n.kind === "todo" && !n.done).length;
+      return { say: kind === "todo" ? `할 일에 ${items.join(", ")}을 추가했습니다. 남은 할 일은 ${open}개입니다.`.replace(/([가-힣])을 추가/, (m0, c) => (c.charCodeAt(0) - 0xAC00) % 28 ? m0 : `${c}를 추가`) : `메모했습니다. ${items[0].slice(0, 40)}${items.length > 1 ? ` 외 ${items.length - 1}개` : ""}.`, acts: undoBtn() + openBtn("notes", "인박스 보기") };
+    }
+    case "todo_query": {
+      if (p.kind === "memo") { const ms = S.notes.filter(n => n.kind === "memo").slice(0, 3); return { say: ms.length ? `최근 메모는 ${ms.map(n => n.body.split("\n")[0].slice(0, 40)).join(", ")}입니다.` : "저장된 메모가 없습니다.", acts: openBtn("notes", "인박스 보기") }; }
+      const ts = S.notes.filter(n => n.kind === "todo" && !n.done);
+      return { say: ts.length ? `남은 할 일은 ${ts.length}개입니다. ${ts.slice(0, 5).map(n => n.body.split("\n")[0].slice(0, 30)).join(", ")}${ts.length > 5 ? " 등" : ""}입니다.` : "남은 할 일이 없습니다.", acts: openBtn("notes", "인박스 보기") };
+    }
+    case "briefing": store.set("briefDay", C.today()); return { say: await briefingSay(), acts: openBtn("calendar", "캘린더") + openBtn("notes", "할 일") };
     default: return { say: reply || "죄송합니다, 다시 말씀해 주세요." };
   }
 }
@@ -463,6 +524,7 @@ document.addEventListener("click", async e => {
     case "undo": if (J.undo) { const u = J.undo; J.undo = null; await u(); b.remove(); typeOut($j("#jv-ai"), "방금 실행한 작업을 취소했습니다."); speak("취소했습니다."); } break;
   }
 });
+document.addEventListener("change", e => { if (e.target.id === "jv-brief") store.set("autoBrief", e.target.checked); });
 document.addEventListener("pointerdown", e => { if (e.target.id === "jv-voice") pickVoice(); });
 document.addEventListener("change", e => {
   if (e.target.id !== "jv-voice") return;
@@ -535,7 +597,8 @@ function chime(){
 }
 function wakeUp(cmd){
   stopWake(); chime();
-  if (cmd && cmd.length > 1) { openJarvis({ wake: true, listen: false }); handle(cmd); }
+  if (cmd && cmd.length > 1) { openJarvis({ wake: true, listen: false, brief: false }); handle(cmd); }
+  else if (shouldBrief()) openJarvis({ wake: true });
   else { openJarvis({ wake: true, listen: false }); typeOut($j("#jv-ai"), "네, 말씀하세요."); setTimeout(listen, 250); }
 }
 function toggleWake(){
