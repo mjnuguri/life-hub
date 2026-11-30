@@ -2,6 +2,7 @@
 // Z.ai(GLM) API 키를 서버에만 두고, 로그인한 사용자만 하루 사용량 안에서 호출하게 해요.
 // 필요한 비밀값(Edge Functions → Secrets): ZAI_API_KEY
 // 선택: ZAI_MODEL_CHAT(기본 glm-5.3-flash), ZAI_MODEL_REPORT(기본 glm-5.3), AI_DAILY_LIMIT(기본 100)
+// 선택: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION(예: koreacentral), AZURE_TTS_VOICE(기본 ko-KR-InJoonNeural) — 자비스 음성(tts 모드)
 // 이 파일이 최신 원본이에요 (Money📖·Home Bar🍸·Career & Study·Home & Living·Play & Hobby·Life Hub 공용). 배포: life-hub 폴더에서
 //   npx supabase@2 functions deploy ai --project-ref qydxvhydponohecpkfks --use-api
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -83,6 +84,9 @@ Deno.serve(async (req) => {
   // deno-lint-ignore no-explicit-any
   let body: { mode?: string; messages?: { role: string; content: string }[]; context?: string; items?: any[]; categories?: any; images?: string[]; tier?: string };
   try { body = await req.json(); } catch { return json({ error: "요청 형식이 잘못됐어요" }, 400); }
+  // 음성 합성은 AI 사용량(ai_usage)에 세지 않아요 (Azure 무료 F0 등급은 한도를 넘으면 멈출 뿐 과금되지 않음)
+  // deno-lint-ignore no-explicit-any
+  if (body.mode === "tts") return tts(body as any);
   const MODES = ["report", "classify", "vision", "label", "bar", "quiz", "job_analyze", "mock_interview", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis"];
   const mode = MODES.includes(String(body.mode)) ? String(body.mode) : "chat";
   const ONE_SHOT = ["classify", "vision", "label", "quiz", "job_analyze", "sec_brief", "receipt_scan", "fridge_recipe", "karaoke_pick", "wr_vision", "wr_patch", "hub_event_scan", "hub_insight", "jarvis"];
@@ -538,4 +542,28 @@ JSON 하나만 출력: {"intent":"","params":{},"reply":""}
   const { result, error, status } = await askJson(key, FLASH(), prompt, 4000);
   if (!result || !JARVIS_INTENTS.includes(result.intent)) return json({ error: "명령을 이해하지 못했어요. 다시 말씀해 주세요.", status, detail: error, raw: result }, 502);
   return json({ result: { intent: result.intent, params: result.params || {}, reply: clip(result.reply, 600) } });
+}
+
+// 자비스 음성: Azure Speech 뉴럴 TTS → audio/mpeg
+// {text, voice?: "ko-KR-…Neural"} · 비밀값 AZURE_SPEECH_KEY / AZURE_SPEECH_REGION
+// deno-lint-ignore no-explicit-any
+async function tts(body: any) {
+  const key = Deno.env.get("AZURE_SPEECH_KEY"), region = Deno.env.get("AZURE_SPEECH_REGION");
+  if (!key || !region) return json({ error: "tts_not_configured" }, 501);
+  const text = String(body.text || "").replace(/\s+/g, " ").trim().slice(0, 500);
+  if (!text) return json({ error: "읽을 내용이 없어요" }, 400);
+  const voice = /^ko-KR-[A-Za-z]+Neural$/.test(String(body.voice || "")) ? String(body.voice) : (Deno.env.get("AZURE_TTS_VOICE") || "ko-KR-InJoonNeural");
+  const x = (v: string) => v.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" }[c] as string));
+  // 차분한 자비스 톤: 조금 느리고 낮게
+  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="ko-KR"><voice name="${voice}"><prosody rate="-4%" pitch="-6%">${x(text)}</prosody></voice></speak>`;
+  const res = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+    method: "POST",
+    headers: { "Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3", "User-Agent": "life-hub-jarvis" },
+    body: ssml,
+  });
+  if (!res.ok) {
+    const msg = res.status === 401 ? "Azure 키나 지역이 올바르지 않아요" : res.status === 429 ? "Azure 무료 사용량을 넘었거나 너무 자주 요청했어요" : "Azure 음성을 받지 못했어요";
+    return json({ error: msg, status: res.status, detail: (await res.text()).slice(0, 200) }, 502);
+  }
+  return new Response(res.body, { headers: { ...cors, "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-Voice": voice, "Access-Control-Expose-Headers": "X-Voice" } });
 }

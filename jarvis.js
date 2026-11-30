@@ -60,7 +60,7 @@ function openJarvis(opts = {}){
   if (opts.listen !== false) listen(); else $j("#jv-text").focus();
 }
 function closeJarvis(){
-  stopListen(); if (TTS) TTS.cancel();
+  stopListen(); if (TTS) TTS.cancel(); stopAudio();
   J.open = false; const el = $j("#jarvis"); if (el) el.hidden = true;
   if (J.mini) { J.mini = false; document.body.classList.remove("jv-mini"); dropParam(); }
 }
@@ -78,6 +78,7 @@ function startLoop(){
     const target = { idle: .12, listening: .55, thinking: .3, speaking: .7, error: .2 }[J.state] || .12;
     J.level += (target + (J.state === "listening" || J.state === "speaking" ? J.pulse || 0 : 0) - J.level) * .08;
     J.pulse = (J.pulse || 0) * .9;
+    if (J.analyser && J.state === "speaking" && J.audio && !J.audio.paused) { J.analyser.getByteTimeDomainData(J.abuf); let sum = 0; for (const v of J.abuf) sum += (v - 128) * (v - 128); J.pulse = Math.min(.9, Math.sqrt(sum / J.abuf.length) / 40); }
     ctx.clearRect(0, 0, W, W);
     const base = W * .3, time = reduce ? 0 : t / 1000;
     for (let i = 0; i < N; i++) {
@@ -98,7 +99,7 @@ function startLoop(){
 // ---------- 음성 인식(STT) ----------
 function listen(){
   if (!J.open) return;
-  if (TTS) TTS.cancel();
+  if (TTS) TTS.cancel(); stopAudio();
   if (!SR) { setState("idle", "TEXT MODE"); typeOut($j("#jv-ai"), "이 브라우저는 음성 인식을 지원하지 않습니다. 아래에 입력해 주세요."); $j("#jv-text").focus(); return; }
   stopListen();
   const rec = new SR(); J.rec = rec; J.finalText = "";
@@ -130,11 +131,14 @@ const isMale = v => !!v && !FEMALE.test(v.name);
 // 브라우저(특히 Safari)는 목소리 목록을 늦게·나눠서 주고 voiceschanged도 안 보내는 경우가 있어 여러 번 다시 읽어요.
 // 남성 한국어 목소리가 끝내 없으면, 기본 목소리를 낮은 톤으로 읽는 '자비스 톤'을 기본으로 써요.
 let deep = false;
+const AZ_VOICES = [["ko-KR-InJoonNeural", "InJoon · 차분한 남성"], ["ko-KR-HyunsuNeural", "Hyunsu · 부드러운 남성"], ["ko-KR-BongJinNeural", "BongJin · 중후한 남성"], ["ko-KR-GookMinNeural", "GookMin · 젊은 남성"]];
+let azVoice = null, azState = "unknown"; // unknown | ok | off(서버 키 미설정)
 function pickVoice(){
   if (!TTS) return;
   koVoices = TTS.getVoices().filter(v => /^ko/i.test(v.lang) || /korean|한국/i.test(v.name));
   const saved = store.get("voice", "");
   voice = null; deep = false;
+  azVoice = saved.startsWith("az:") ? saved.slice(3) : !saved ? AZ_VOICES[0][0] : null; // 처음엔 Azure InJoon
   if (saved.startsWith("deep:")) { voice = koVoices.find(v => v.name === saved.slice(5)) || null; deep = !!voice; }
   if (!voice && saved) voice = koVoices.find(v => v.name === saved) || null;
   if (!voice) for (const re of MALE_ORDER) { voice = koVoices.find(v => re.test(v.name)); if (voice) break; }
@@ -146,11 +150,12 @@ function paintVoices(){
   const sel = $j("#jv-voice"); if (!sel) return;
   const males = koVoices.filter(isMale), females = koVoices.filter(v => !isMale(v));
   const opt = (val, label, on) => `<option value="${esc(val)}" ${on ? "selected" : ""}>${esc(label)}</option>`;
-  sel.innerHTML = !koVoices.length ? `<option>한국어 목소리 없음</option>`
-    : (males.length ? `<optgroup label="남성">${males.map(v => opt(v.name, shortName(v), voice === v && !deep)).join("")}</optgroup>` : `<optgroup label="남성 목소리 없음 (이 브라우저)"></optgroup>`)
-    + `<optgroup label="낮은 톤 (자비스 톤)">${females.map(v => opt("deep:" + v.name, shortName(v) + " · 낮은 톤", voice === v && deep)).join("")}</optgroup>`
-    + `<optgroup label="기본 톤">${females.map(v => opt(v.name, shortName(v), voice === v && !deep)).join("")}</optgroup>`;
-  sel.disabled = !koVoices.length;
+  const azOff = azState === "off";
+  sel.innerHTML = `<optgroup label="자연스러운 목소리 · Azure${azOff ? " (서버 키 미설정)" : ""}">${AZ_VOICES.map(([v, l]) => `<option value="az:${v}" ${azOff ? "disabled" : ""} ${azVoice === v && !azOff ? "selected" : ""}>${l}</option>`).join("")}</optgroup>`
+    + (!koVoices.length ? `<optgroup label="브라우저 목소리 없음"></optgroup>` : (males.length ? `<optgroup label="남성">${males.map(v => opt(v.name, shortName(v), voice === v && !deep && !(azVoice && !azOff))).join("")}</optgroup>` : `<optgroup label="남성 목소리 없음 (이 브라우저)"></optgroup>`)
+    + `<optgroup label="낮은 톤 (자비스 톤)">${females.map(v => opt("deep:" + v.name, shortName(v) + " · 낮은 톤", voice === v && deep && !(azVoice && !azOff))).join("")}</optgroup>`
+    + `<optgroup label="기본 톤">${females.map(v => opt(v.name, shortName(v), voice === v && !deep && !(azVoice && !azOff))).join("")}</optgroup>`);
+  sel.disabled = false;
   sel.title = `이 브라우저의 한국어 목소리 ${koVoices.length}개 · 남성 ${males.length}개`;
 }
 let voicePoll = 0;
@@ -160,20 +165,64 @@ function refreshVoices(){
   tick(); voicePoll = setInterval(tick, 400);
 }
 if (TTS) { pickVoice(); if ("onvoiceschanged" in TTS) TTS.onvoiceschanged = pickVoice; else TTS.addEventListener?.("voiceschanged", pickVoice); }
-function speak(text){
-  return new Promise(res => {
-    if (J.muted || !TTS || !text) { setState("idle"); res(); return; }
-    TTS.cancel();
-    const u = new SpeechSynthesisUtterance(text.replace(/[•·]/g, ", "));
-    u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = deep ? .95 : 1.0; u.pitch = deep ? .5 : isMale(voice) ? .92 : .78; u.volume = 1;
-    u.onstart = () => setState("speaking");
-    u.onboundary = () => { J.pulse = .5; };
-    u.onend = u.onerror = () => { if (J.state === "speaking") setState("idle"); res(); };
-    TTS.speak(u);
-    setTimeout(() => { if (!TTS.speaking && J.state !== "speaking") { setState("idle"); res(); } }, 1500); // 자동재생이 막힌 경우
+function browserSpeak(text, res){
+  if (!TTS) { setState("idle"); res(); return; }
+  TTS.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/[•·]/g, ", "));
+  u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = deep ? .95 : 1.0; u.pitch = deep ? .5 : isMale(voice) ? .92 : .78; u.volume = 1;
+  u.onstart = () => setState("speaking");
+  u.onboundary = () => { J.pulse = .5; };
+  u.onend = u.onerror = () => { if (J.state === "speaking") setState("idle"); res(); };
+  TTS.speak(u);
+  setTimeout(() => { if (!TTS.speaking && J.state !== "speaking") { setState("idle"); res(); } }, 1500); // 자동재생이 막힌 경우
+}
+// Azure 뉴럴 음성: 서버(ai 함수 tts 모드)에서 mp3를 받아 재생, 실제 소리 크기로 웨이브를 움직여요
+const azCache = new Map();
+let audioCtx = null;
+function audioEl(){
+  if (J.audio) return J.audio;
+  const a = new Audio(); a.preload = "auto"; J.audio = a;
+  try { const AC = window.AudioContext || window.webkitAudioContext; audioCtx = new AC(); const src = audioCtx.createMediaElementSource(a), an = audioCtx.createAnalyser(); an.fftSize = 256; src.connect(an); an.connect(audioCtx.destination); J.analyser = an; J.abuf = new Uint8Array(an.fftSize); } catch (e) {}
+  return a;
+}
+function stopAudio(){ if (J.audio) { J.audio.pause(); J.audio.onended = null; } }
+async function azureSpeak(text){
+  const C = H(), k = azVoice + "|" + text;
+  let url = azCache.get(k);
+  if (!url) {
+    const { data } = await C.sb.auth.getSession(); const tok = data.session && data.session.access_token;
+    const cfg = window.MONEYBOOK_CONFIG || {};
+    const res = await fetch(cfg.supabaseUrl + "/functions/v1/ai", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok, apikey: cfg.supabaseAnonKey }, body: JSON.stringify({ mode: "tts", text, voice: azVoice }) });
+    if (!res.ok) { const j = await res.json().catch(() => ({})); const err = new Error(j.error || "Azure 음성을 받지 못했어요"); err.code = res.status; throw err; }
+    url = URL.createObjectURL(await res.blob()); azCache.set(k, url);
+    if (azCache.size > 40) { const [fk, fu] = azCache.entries().next().value; URL.revokeObjectURL(fu); azCache.delete(fk); }
+  }
+  azState = "ok";
+  const a = audioEl(); stopAudio(); a.src = url;
+  if (audioCtx && audioCtx.state === "suspended") { try { await audioCtx.resume(); } catch (e) {} }
+  return new Promise((res, rej) => {
+    a.onplaying = () => setState("speaking");
+    a.onended = () => { if (J.state === "speaking") setState("idle"); res(); };
+    a.onerror = () => rej(new Error("재생 실패"));
+    a.play().catch(rej);
   });
 }
-
+let azWarned = false;
+function speak(text){
+  return new Promise(async res => {
+    if (J.muted || !text) { setState("idle"); res(); return; }
+    if (TTS) TTS.cancel();
+    if (azVoice && azState !== "off" && H() && H().S.user) {
+      try { await azureSpeak(text); res(); return; }
+      catch (e) {
+        if (e.code === 501) { azState = "off"; paintVoices(); }
+        else if (!azWarned) { azWarned = true; H().toast(`${e.message} · 브라우저 목소리로 읽어요`); }
+        if (J.state === "speaking") setState("idle");
+      }
+    }
+    browserSpeak(text, res);
+  });
+}
 // ---------- 명령 처리 ----------
 function context(){
   const C = H(), S = C.S, st = S.ext.settings || {}, now = new Date();
@@ -298,7 +347,7 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("[data-jv],[data-jvhint],[data-jvopen],#jv-core,#jv-mute");
   if (!b) { if (J.open && e.target.id === "jarvis" && !J.mini) closeJarvis(); return; }
   if (b.id === "jv-core") { if (J.state === "listening") stopListen(), setState("idle"); else listen(); return; }
-  if (b.id === "jv-mute") { J.muted = !J.muted; store.set("muted", J.muted); paintMute(); if (J.muted && TTS) TTS.cancel(); return; }
+  if (b.id === "jv-mute") { J.muted = !J.muted; store.set("muted", J.muted); paintMute(); if (J.muted) { if (TTS) TTS.cancel(); stopAudio(); } return; }
   if (b.dataset.jvhint) { handle(b.dataset.jvhint); return; }
   if (b.dataset.jvopen) { const a = b.dataset.jvopen; if (APP_URL[a]) location.href = APP_URL[a]; else { closeJarvis(); H().setView({ calendar: "cal", notes: "notes" }[a] || "dash"); } return; }
   switch (b.dataset.jv) {
@@ -311,8 +360,9 @@ document.addEventListener("click", async e => {
 document.addEventListener("pointerdown", e => { if (e.target.id === "jv-voice") pickVoice(); });
 document.addEventListener("change", e => {
   if (e.target.id !== "jv-voice") return;
-  const val = e.target.value; deep = val.startsWith("deep:");
-  voice = koVoices.find(v => v.name === (deep ? val.slice(5) : val)) || voice; store.set("voice", val);
+  const val = e.target.value; store.set("voice", val);
+  if (val.startsWith("az:")) { azVoice = val.slice(3); azState = azState === "off" ? "off" : azState; }
+  else { azVoice = null; deep = val.startsWith("deep:"); voice = koVoices.find(v => v.name === (deep ? val.slice(5) : val)) || voice; }
   if (J.muted) { J.muted = false; store.set("muted", false); paintMute(); }
   speak("안녕하세요. 이 목소리로 안내하겠습니다.");
 });
