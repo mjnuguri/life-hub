@@ -626,7 +626,7 @@ function fromUrl(){
 // ---------- 호출어 '에코' 상시 대기 (켜 두면 화면이 열려 있는 동안 계속 들어요) ----------
 // Chrome은 듣는 동안 음성을 Google 서버로, Safari는 Apple 서버로 보내 글자로 바꿔요. 그래서 기본은 꺼짐이고, 탭이 안 보이면 멈춰요.
 const WAKE_RE = /(에코|애코|에꼬|애꼬|echo)/i;
-const W = { on: store.get("wake", false), rec: null, alive: false, heard: false, backoff: 400, err: "" };
+const W = { on: store.get("wake", false), rec: null, alive: false, heard: false, backoff: 400, err: "", fails: 0, needTap: false };
 function wakePill(){
   let el = $j("#wake-pill");
   if (!el) { el = document.createElement("button"); el.id = "wake-pill"; el.className = "wake-pill"; document.body.appendChild(el); }
@@ -638,12 +638,14 @@ function wakePill(){
   el.title = W.on ? "누르면 호출어 듣기를 꺼요" : "누르면 '에코'라고 불러서 깨울 수 있어요 (마이크 사용)";
   el.setAttribute("aria-pressed", String(W.on));
 }
-function canWake(){ const C = H(); return W.on && SR && C && C.S.user && !J.open && document.visibilityState === "visible"; }
+function canWake(){ const C = H(); return W.on && !W.needTap && SR && C && C.S.user && !J.open && document.visibilityState === "visible"; }
 function startWake(){
   if (!canWake() || W.rec) { wakePill(); return; }
   sess("auto"); const rec = new SR(); W.rec = rec; W.heard = false;
   rec.lang = "ko-KR"; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
-  rec.onstart = () => { W.alive = true; W.err = ""; W.backoff = 400; wakePill(); };
+  rec.onstart = () => { W.alive = true; W.err = ""; W.backoff = 400; W.fails = 0; wakePill(); };
+  // 아이패드·아이폰은 손으로 누르지 않으면 듣기를 시작하지 않는 경우가 많아요 → 3초 안에 시작 안 되면 '눌러서 시작'으로
+  setTimeout(() => { if (W.rec === rec && !W.alive) { W.rec = null; rec.onend = null; try { rec.abort(); } catch (e) {} needTap(); } }, 3000);
   rec.onresult = e => {
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i], t = r[0].transcript || "", m = t.match(WAKE_RE);
@@ -659,11 +661,14 @@ function startWake(){
     if (e.error === "not-allowed" || e.error === "service-not-allowed") { W.err = "마이크 허용 필요 · 눌러서 다시"; W.on = false; store.set("wake", false); }
     else if (e.error === "network") W.backoff = Math.min(10000, W.backoff * 2);
   };
-  rec.onend = () => { W.rec = null; W.alive = false; W.heard = false; wakePill(); if (canWake()) setTimeout(startWake, W.backoff); };
-  try { rec.start(); } catch (e) { W.rec = null; W.err = "눌러서 호출 대기 시작"; wakePill(); }
+  rec.onend = () => { const was = W.alive; W.rec = null; W.alive = false; W.heard = false;
+    if (!was && ++W.fails >= 2) { needTap(); return; } // 시작도 못 하고 끝나길 반복하면 눌러서 다시
+    wakePill(); if (canWake()) setTimeout(startWake, W.backoff); };
+  try { rec.start(); } catch (e) { W.rec = null; needTap(); }
 }
+function needTap(){ W.needTap = true; W.alive = false; W.fails = 0; W.err = "눌러서 호출 대기 시작"; wakePill(); }
 function stopWake(){ if (W.rec) { const r = W.rec; W.rec = null; r.onend = null; try { r.abort(); } catch (e) {} } W.alive = false; W.heard = false; wakePill(); }
-function resumeWake(){ if (W.on) setTimeout(startWake, 500); else wakePill(); }
+function resumeWake(){ if (W.on) W.needTap = false, setTimeout(startWake, IOS ? 0 : 500); else wakePill(); }
 function chime(){
   try { const AC = window.AudioContext || window.webkitAudioContext, ac = audioCtx || new AC(); if (!audioCtx) audioCtx = ac; ac.resume?.();
     [[880, 0], [1320, .09]].forEach(([f, t]) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; o.type = "sine"; g.gain.setValueAtTime(0, ac.currentTime + t); g.gain.linearRampToValueAtTime(.12, ac.currentTime + t + .02); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + t + .16); o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + .18); });
@@ -680,7 +685,11 @@ function toggleWake(){
   if (W.on) { startWake(); H()?.toast("'에코'라고 부르면 대답해요. 이 화면이 열려 있는 동안 듣고 있어요."); } else stopWake();
   wakePill();
 }
-document.addEventListener("click", e => { if (e.target.closest("#wake-pill")) toggleWake(); });
+document.addEventListener("click", e => {
+  if (!e.target.closest("#wake-pill")) return;
+  if (W.on && (W.needTap || !W.alive)) { W.needTap = false; W.err = ""; W.fails = 0; stopWake(); startWake(); return; } // 누른 순간에 바로 시작(아이패드)
+  toggleWake();
+});
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") resumeWake(); else stopWake(); });
 window.addEventListener("hub:login", () => { wakePill(); resumeWake(); });
 setTimeout(() => { wakePill(); resumeWake(); }, 600);
