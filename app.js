@@ -68,7 +68,7 @@ async function loadAll(){
     quizzes: sb.from("study_quizzes").select("answers,created_at").order("created_at", { ascending: false }).limit(40),
     wrong: sb.from("study_wrong_notes").select("mastered,last_reviewed_at"),
     jobs: sb.from("study_jobs").select("id,company,position,status,deadline"),
-    ings: sb.from("living_ingredients").select("id,name,storage,expires_on"),
+    ings: sb.from("living_ingredients").select("id,name,qty,storage,expires_on"),
     sups: sb.from("living_supplies").select("id,name,purchased_on,cycle_days"),
     bar: sb.from("homebar").select("data").maybeSingle(),
     matches: sb.from("hobby_wr_matches").select("champion,result,played_on,kills,deaths,assists").order("played_on", { ascending: false }).order("created_at", { ascending: false }).limit(20),
@@ -88,7 +88,7 @@ async function loadAll(){
 }
 async function dbErr(r, msg){ if (r.error) { toast(msg + ": " + r.error.message); return true; } return false; }
 // Home Bar 레시피 엔진(같은 도메인의 ../homebar/bar.js)을 불러와서 오늘의 칵테일 계산
-function loadBarEngine(){ if (window.HB) return; const s = document.createElement("script"); s.src = "../homebar/bar.js"; s.onload = () => softRender(); s.onerror = () => {}; document.head.appendChild(s); }
+function loadBarEngine(){ if (window.HB) return; const s = document.createElement("script"); s.src = "../homebar/bar.js?t=" + Math.floor(Date.now() / 36e5); s.onload = () => softRender(); s.onerror = () => {}; document.head.appendChild(s); }
 
 // ---------- 루틴·수면 기록 ----------
 const routineList = () => { const l = S.logs.find(x => x.day <= today() && (x.routines || []).length); return l ? l.routines.map(r => ({ id: r.id, name: r.name, icon: r.icon })) : DEFAULT_ROUTINES; };
@@ -177,9 +177,15 @@ function livingSummary(){
   const due = (P || []).map(s => ({ ...s, d: diffDays(addDays(s.purchased_on, s.cycle_days), today()) })).filter(s => s.d <= 7).sort((a, b) => a.d - b.d);
   return { urgent, due };
 }
+// 홈바 재고 + Home & Living 냉장고 재료(레몬·탄산수 등, 유통기한 지난 것 제외)
+function barStock(){
+  const data = S.ext.bar || {}, t = today();
+  const fridge = window.HB && window.HB.fridgeAsItems ? window.HB.fridgeAsItems((S.ext.ings || []).filter(f => (f.qty == null || Number(f.qty) > 0) && (!f.expires_on || f.expires_on >= t))) : [];
+  return [...(data.items || []), ...fridge];
+}
 function cocktail(){
   const data = S.ext.bar; if (!data || !window.HB) return null;
-  const ok = window.HB.RECIPES.filter(r => window.HB.check(r, data.items || []).ok);
+  const ok = window.HB.RECIPES.filter(r => window.HB.check(r, barStock()).ok);
   if (!ok.length) return { none: true };
   const seed = [...today()].reduce((a, c) => a * 31 + c.charCodeAt(0) >>> 0, 7);
   const r = ok[seed % ok.length];
@@ -564,7 +570,7 @@ window.addEventListener("online", loadAll);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !MOD) loadAll(); });
 
 // 음성 비서 에코(jarvis.js)가 같은 상태·저장 함수를 쓰도록 내보내요
-window.HubCore = { S, get sb(){ return sb; }, ai, todayLog, logFor, saveLog, streak, sleepStats, moneySummary, livingSummary, cocktail, itemsIn, render, cache, APPS, today, addDays, diffDays, D, DOW, pad, won, md, uid, toast, isModalOpen: () => !!MOD,
+window.HubCore = { S, get sb(){ return sb; }, ai, barStock, todayLog, logFor, saveLog, streak, sleepStats, moneySummary, livingSummary, cocktail, itemsIn, render, cache, APPS, today, addDays, diffDays, D, DOW, pad, won, md, uid, toast, isModalOpen: () => !!MOD,
   setView(v){ S.view = v; LS.set("view", v); render(); window.scrollTo(0, 0); } };
 function boot(){
   S.booted = !sb; render(); loadBarEngine();

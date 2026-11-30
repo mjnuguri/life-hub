@@ -316,7 +316,7 @@ function context(){
   const cats = (st.cats || []).filter(c => c.name).map(c => ({ id: c.id, name: c.name }));
   const ings = (S.ext.ings || []).map(x => ({ n: x.name, d: x.expires_on ? C.diffDays(x.expires_on, C.today()) : null })).filter(x => x.d === null || x.d >= 0).sort((a, b) => (a.d ?? 999) - (b.d ?? 999)).slice(0, 40).map(x => x.d === null ? x.n : `${x.n}(D-${x.d})`);
   let cocktails = [];
-  if (window.HB && S.ext.bar) cocktails = window.HB.RECIPES.filter(r => window.HB.check(r, S.ext.bar.items || []).ok).slice(0, 30).map(r => `${r.name}: ${r.ings.filter(g => g.ml).map(g => `${window.HB.kindLabel(g.k)} ${g.ml}ml`).join(", ")} [${r.tags.join("/")}]`);
+  if (window.HB && (S.ext.bar || (S.ext.ings || []).length)) cocktails = window.HB.RECIPES.filter(r => window.HB.check(r, C.barStock()).ok).slice(0, 30).map(r => `${r.name}: ${r.ings.filter(g => g.ml).map(g => `${window.HB.kindLabel(g.k)} ${g.ml}ml`).join(", ")} [${r.tags.join("/")}]`);
   return {
     now: `${C.today()} (${C.DOW[now.getDay()]}요일) ${C.pad(now.getHours())}:${C.pad(now.getMinutes())}`,
     routines: C.todayLog().routines.map(r => ({ id: r.id, name: r.name, done: !!r.done })),
