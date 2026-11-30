@@ -27,7 +27,7 @@ const APPS = [
   { k: "career", name: "Career", url: "../career-study/", emoji: "💼", glow: "#5B82FF" },
   { k: "living", name: "Living", url: "../home-living/", emoji: "🏠", glow: "#2FD3A0" },
   { k: "hobby", name: "Hobby", url: "../play-hobby/", emoji: "🎮", glow: "#FF4F8B" },
-  { k: "market", name: "Market", url: "../market/", emoji: "📈", glow: "#FF5C7A" },
+  { k: "market", name: "Pulse", url: "../market/", emoji: "📈", glow: "#FF5C7A" },
 ];
 const DEFAULT_ROUTINES = [{ id: "water", name: "물 2L", icon: "💧" }, { id: "vitamin", name: "영양제", icon: "💊" }, { id: "workout", name: "운동", icon: "🏃" }, { id: "sleepenv", name: "수면 환경 세팅", icon: "🌙" }];
 const COND = [[20, "😫"], [40, "😕"], [60, "😐"], [80, "🙂"], [100, "🤩"]];
@@ -331,13 +331,13 @@ function mkRow(sym, label){
   const up = x.chg >= 0, fx = sym.endsWith("=X");
   const dec = sym.startsWith("^") || fx || x.price < 1000; // 지수·환율은 소수 둘째 자리까지
   const price = x.price.toLocaleString("ko-KR", { minimumFractionDigits: dec ? 2 : 0, maximumFractionDigits: dec ? 2 : 0 });
-  return `<a class="mk-row" href="../market/#/s/${encodeURIComponent(sym)}" title="Market 앱에서 차트 보기"><span class="mk-n">${esc(label)}</span>${spark(x.spark, up)}<span class="num mk-p">${price}${fx ? "원" : ""}</span><span class="num mk-c ${up ? "up" : "dn"}">${up ? "▲" : "▼"} ${Math.abs(x.chg * 100).toFixed(2)}%</span></a>`;
+  return `<a class="mk-row" href="../market/#/s/${encodeURIComponent(sym)}" title="Pulse에서 차트 보기"><span class="mk-n">${esc(label)}</span>${spark(x.spark, up)}<span class="num mk-p">${price}${fx ? "원" : ""}</span><span class="num mk-c ${up ? "up" : "dn"}">${up ? "▲" : "▼"} ${Math.abs(x.chg * 100).toFixed(2)}%</span></a>`;
 }
 function marketWidget(){
   setTimeout(() => loadMarket(false), 0);
   const w = mkWatch();
   const t = MK.at ? new Date(MK.at) : null;
-  return `<div class="glass wd glow mkt" id="mkt" style="--g:#FF5A7A"><div class="wh"><a href="../market/" style="color:inherit;text-decoration:none"><b>📈 Market</b></a><span class="hud">${t ? `${pad(t.getHours())}:${pad(t.getMinutes())} 기준` : "DELAYED"}</span></div>
+  return `<div class="glass wd glow mkt" id="mkt" style="--g:#FF5A7A"><div class="wh"><a href="../market/" style="color:inherit;text-decoration:none"><b>📈 Pulse</b></a><span class="hud">${t ? `${pad(t.getHours())}:${pad(t.getMinutes())} 기준` : "DELAYED"}</span></div>
     ${MK.err && !MK.at ? `<span class="note">${esc(MK.err)}</span>` : ""}
     ${MK_BASE.map(([s, l]) => mkRow(s, l)).join("")}
     ${w.length ? `<div class="mk-sep"></div>${w.map(s => mkRow(s, (MK.q[s] && !MK.q[s].error ? MK.q[s].name : s).slice(0, 14))).join("")}` : ""}
