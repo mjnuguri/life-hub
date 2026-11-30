@@ -59,7 +59,7 @@ main{padding:calc(18px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-in
   .gnav .brand{display:grid;place-items:center;padding:6px 0 10px}
   .gnav .brand img{width:42px;height:42px;border-radius:13px;box-shadow:0 0 20px rgba(0,240,255,.35)}
   .gnav button{flex-direction:column;gap:3px;padding:13px 4px;font-size:11px}
-  main{padding-left:136px;padding-bottom:40px;max-width:1400px}
+  main{padding-left:136px;padding-bottom:40px;max-width:1600px}
 }
 
 /* 타이포 */
@@ -145,11 +145,13 @@ select option{background:#0B1230}
 @media (min-width:1100px){
   .bento{grid-template-columns:repeat(12,minmax(0,1fr))}
   .bmain{grid-column:span 7}
-  .bside{grid-column:span 5;gap:12px;position:sticky;top:18px}
+  .bento{align-items:stretch}
+  .bmain{grid-template-rows:auto minmax(0,1fr)}
+  .bside{grid-column:span 5;gap:12px;grid-template-rows:auto repeat(3,minmax(0,1fr))}
 }
 /* 루틴 위젯 */
 .hero{padding:18px;display:grid;gap:16px;border-color:rgba(0,240,255,.25)}
-.routines{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.routines{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 .rt{border:1px solid var(--edge);background:rgba(255,255,255,.04);border-radius:18px;padding:12px;display:grid;gap:4px;text-align:left;transition:all .2s;position:relative}
 .rt .e{font-size:22px}
 .rt b{font-size:14px}
@@ -267,3 +269,10 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bac
 .auth .glass{max-width:380px;width:100%;display:grid;gap:14px;padding:28px}
 .auth img{width:64px;height:64px;border-radius:18px;box-shadow:0 0 30px rgba(0,240,255,.4)}
 .empty{text-align:center;padding:26px 14px;color:var(--muted)}
+
+/* 큰 화면: 빈 공간 없이 전체를 비례 확대 (1600px 기준 레이아웃을 화면 크기에 맞춰 키움) */
+@media (min-width:1800px){main,.gnav,.modal .box{zoom:1.12}}
+@media (min-width:2100px){main,.gnav,.modal .box{zoom:1.28}}
+@media (min-width:2500px){main,.gnav,.modal .box{zoom:1.48}}
+@media (min-width:3000px){main,.gnav,.modal .box{zoom:1.75}}
+@media (min-width:3600px){main,.gnav,.modal .box{zoom:2.05}}
