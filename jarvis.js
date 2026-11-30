@@ -187,11 +187,21 @@ let audioCtx = null;
 // 아이폰·아이패드: 무음 스위치를 켜 두면 Web Audio로 보낸 소리는 꺼져 버리고, 손으로 누르기 전엔 재생이 막혀요.
 // 그래서 iOS에선 오디오를 Web Audio에 연결하지 않고(웨이브는 흉내만), 처음 화면을 누를 때 재생 권한을 미리 풀어 둬요.
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const IPAD = IOS && !/iPhone|iPod/.test(navigator.userAgent);
+const BOOST = 6; // 아이패드 증폭 배수
 function audioEl(){
   if (J.audio) return J.audio;
   const a = new Audio(); a.preload = "auto"; a.setAttribute("playsinline", ""); J.audio = a;
-  if (IOS) return a;
-  try { const AC = window.AudioContext || window.webkitAudioContext; audioCtx = new AC(); const src = audioCtx.createMediaElementSource(a), an = audioCtx.createAnalyser(); an.fftSize = 256; src.connect(an); an.connect(audioCtx.destination); J.analyser = an; J.abuf = new Uint8Array(an.fftSize); } catch (e) {}
+  if (IOS && !IPAD) return a;
+  try { const AC = window.AudioContext || window.webkitAudioContext; audioCtx = new AC(); const src = audioCtx.createMediaElementSource(a), an = audioCtx.createAnalyser(); an.fftSize = 256;
+    let out = src;
+    if (IPAD) { // 아이패드는 마이크를 한 번 쓰면 시스템이 소리를 크게 줄여요 → 압축 + 증폭 + 리미터로 키워요
+      const comp = audioCtx.createDynamicsCompressor(); comp.threshold.value = -32; comp.knee.value = 12; comp.ratio.value = 8; comp.attack.value = .003; comp.release.value = .2;
+      const gain = audioCtx.createGain(); gain.gain.value = BOOST; J.gain = gain;
+      const lim = audioCtx.createDynamicsCompressor(); lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .1;
+      src.connect(comp); comp.connect(gain); gain.connect(lim); out = lim;
+    }
+    out.connect(an); an.connect(audioCtx.destination); J.analyser = an; J.abuf = new Uint8Array(an.fftSize); } catch (e) { dlog("증폭 연결 실패 " + e.message); }
   return a;
 }
 // iPadOS·iOS 16.4+: 소리 세션을 '재생'으로 바꿔야 무음 모드(제어 센터 종 모양)에서도 들려요. 듣기 전엔 다시 '자동'으로.
@@ -242,7 +252,7 @@ async function azureSpeak(text){
   const a = audioEl(); stopAudio(); await toSpeaker(); a.src = url;
   if (audioCtx && audioCtx.state === "suspended") { try { await audioCtx.resume(); } catch (e) {} }
   return new Promise((res, rej) => {
-    dlog(`재생 시도 · 세션 ${navigator.audioSession ? navigator.audioSession.type : "없음"} · 볼륨 ${a.volume} · 음소거 ${a.muted}`);
+    dlog(`재생 시도 · 세션 ${navigator.audioSession ? navigator.audioSession.type : "없음"} · 볼륨 ${a.volume} · 증폭 ${J.gain ? J.gain.gain.value + "배" : "없음"} · 오디오 ${audioCtx ? audioCtx.state : "-"}`);
     a.onplaying = () => { dlog("재생 시작"); setState("speaking"); };
     a.onended = () => { dlog("재생 끝 " + (a.duration || 0).toFixed(1) + "초"); if (J.state === "speaking") setState("idle"); res(); };
     a.onerror = () => { dlog("재생 오류 " + (a.error && a.error.code)); rej(new Error("재생 실패")); };
