@@ -47,3 +47,8 @@ Career에는 면접 날짜 컬럼이 따로 없어서, 상태가 `1차면접`·`
 `supabase/functions/ai/index.ts` (여섯 앱 공용, **이 폴더가 최신 원본**)
 - 배포: `npx supabase@2 functions deploy ai --project-ref qydxvhydponohecpkfks --use-api`
 - 이 앱의 모드: `live`(뉴스·검색·환율·주가), `tts`(Azure 음성), `hub_event_scan` (캡처 → 일정, GLM-5.3-Flash 비전), `hub_insight` (수면·환경 기록 → 최적 온습도·루틴 조합 브리핑), `jarvis` (음성 명령 → 의도·파라미터)
+
+### 에코 ↔ 단축어
+- 에코 하단 **⚡ 단축어**(또는 "단축어 설정"이라고 입력)에서 단축어 이름과 쓰임새를 등록해요. 기기마다 따로 저장돼요.
+- 단축어 앱에 **같은 이름**으로 단축어를 만들어 두면 "에코야, 집 스피커 음악 틀어 줘"처럼 말해 실행해요 (`shortcuts://run-shortcut`).
+- 기본 예시: `집 음악 켜기`, `집 음악 끄기` (홈 앱의 HomePod 재생/정지). 홈 허브(Apple TV)가 있으면 밖에서도 동작해요.

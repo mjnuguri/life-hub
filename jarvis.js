@@ -14,7 +14,7 @@ const J = { open: false, mini: false, state: "idle", muted: store.get("muted", f
 const APP_URL = { money: "../moneybook/", bar: "../homebar/", career: "../career-study/", living: "../home-living/", hobby: "../play-hobby/" };
 const APP_NAME = { money: "가계부", bar: "홈바", career: "커리어 앱", living: "홈 앤 리빙", hobby: "플레이 앤 하비", calendar: "캘린더", notes: "인박스", dashboard: "대시보드" };
 const MONEY_DEFAULT_CATS = [["food", "식비"], ["cafe", "카페·간식"], ["trans", "교통"], ["shop", "쇼핑"], ["home", "생활용품"], ["fun", "문화·여가"], ["health", "의료·건강"], ["gift", "경조사·선물"], ["etc", "기타"]].map(([id, name]) => ({ id, name }));
-const HINTS = ["좋은 아침", "잘 준비할게", "우유 사기 할 일에 추가해 줘", "할 일 뭐 남았어?", "오늘 날씨 어때?", "오늘 점심 뭐 먹지?", "오늘 쓸 수 있는 생활비 얼마야?", "방금 편의점에서 4,500원 현대카드로 썼어", "오늘 물 2L 마셨어", "오늘 컨디션 85점이야", "오늘 일정 알려줘", "내일 오후 3시에 강남역 약속 추가해 줘", "냉장고 재료로 야식 추천해 줘", "오늘 마실 하이볼 하나 추천해 줘", "가계부 열어줘"];
+const HINTS = ["좋은 아침", "잘 준비할게", "집 스피커 음악 틀어 줘", "우유 사기 할 일에 추가해 줘", "할 일 뭐 남았어?", "오늘 날씨 어때?", "오늘 점심 뭐 먹지?", "오늘 쓸 수 있는 생활비 얼마야?", "방금 편의점에서 4,500원 현대카드로 썼어", "오늘 물 2L 마셨어", "오늘 컨디션 85점이야", "오늘 일정 알려줘", "내일 오후 3시에 강남역 약속 추가해 줘", "냉장고 재료로 야식 추천해 줘", "오늘 마실 하이볼 하나 추천해 줘", "가계부 열어줘"];
 const STATUS = { idle: "STANDBY", listening: "LISTENING", thinking: "PROCESSING", speaking: "RESPONDING", error: "ATTENTION" };
 
 // ---------- 화면 ----------
@@ -33,7 +33,7 @@ function mount(){
     <div class="jv-say" aria-live="polite"><div class="jv-user" id="jv-user"></div><div class="jv-ai" id="jv-ai"></div><div class="jv-acts" id="jv-acts"></div></div>
     <form class="jv-input" id="jv-form" onsubmit="return false"><input id="jv-text" placeholder="말하거나 입력하세요 (Enter)" autocomplete="off"><button type="button" class="jv-ic" data-jv="mic" aria-label="음성 입력">🎙</button></form>
     <div class="jv-hints">${HINTS.map(h => `<button data-jvhint="${esc(h)}">${esc(h)}</button>`).join("")}</div>
-    <div class="jv-foot note"><label class="jv-vsel">🗣 <select id="jv-voice" aria-label="에코 목소리"></select></label><label class="jv-vsel" title="그날 처음 에코를 부르면 날씨·일정·생활비·할 일을 먼저 알려줘요"><input type="checkbox" id="jv-brief" ${store.get("autoBrief", true) ? "checked" : ""}> 아침 브리핑</label><span>⌘K · ⌥Space · Esc</span><button class="jv-link" data-jv="dash" id="jv-dash">대시보드로 ›</button></div>
+    <div class="jv-foot note"><label class="jv-vsel">🗣 <select id="jv-voice" aria-label="에코 목소리"></select></label><label class="jv-vsel" title="그날 처음 에코를 부르면 날씨·일정·생활비·할 일을 먼저 알려줘요"><input type="checkbox" id="jv-brief" ${store.get("autoBrief", true) ? "checked" : ""}> 아침 브리핑</label><button class="jv-link" data-jv="sc" title="단축어 앱과 연결">⚡ 단축어</button><span>⌘K · ⌥Space · Esc</span><button class="jv-link" data-jv="dash" id="jv-dash">대시보드로 ›</button></div>
   </div>`;
   document.body.appendChild(el);
   paintMute(); paintVoices();
@@ -388,6 +388,25 @@ async function weatherSay(p){
   return { say, acts: (g === SEOUL && !p.place) ? `<button class="btn sm ghost" data-jv="geo">📍 내 위치로 날씨 받기</button>` : "" };
 }
 
+// ---------- 단축어 (아이폰·아이패드·맥 '단축어' 앱 실행) ----------
+// 단축어 앱에 같은 이름으로 만들어 두면, 에코가 shortcuts://run-shortcut 으로 실행해요. 기기마다 따로 저장해요.
+const SC_PRESETS = [{ name: "집 음악 켜기", desc: "집 홈팟 스피커에서 음악 틀기" }, { name: "집 음악 끄기", desc: "집 홈팟 스피커 음악 끄기·정지" }];
+const shortcuts = () => store.get("shortcuts", SC_PRESETS);
+const scUrl = (name, input) => `shortcuts://run-shortcut?name=${encodeURIComponent(name)}${input ? `&input=text&text=${encodeURIComponent(input)}` : ""}`;
+const scBtn = (name, input = "") => `<button class="btn sm" data-jvsc="${esc(name)}" data-jvin="${esc(input)}">⚡ ${esc(name)} 실행</button>`;
+function runShortcut(name, input){ dlog("단축어 실행 " + name); location.href = scUrl(name, input); }
+function scManager(){
+  const list = shortcuts();
+  return `<div class="jv-sc">${list.map((x, i) => `<div class="jv-sc-row"><div><b>${esc(x.name)}</b><small>${esc(x.desc || "")}</small></div><button class="btn sm ghost" data-jvsc="${esc(x.name)}" data-jvin="" title="지금 실행해 보기">▶</button><button class="btn sm ghost" data-jv="sc-del" data-i="${i}" title="목록에서 빼기">✕</button></div>`).join("") || `<p class="note">연결된 단축어가 없어요.</p>`}
+  <div class="jv-sc-add"><input id="jv-sc-name" placeholder="단축어 이름 (단축어 앱과 똑같이)" autocomplete="off"><input id="jv-sc-desc" placeholder="언제 쓰나요? 예: 거실 조명 끄기" autocomplete="off"><button class="btn sm" data-jv="sc-add">＋ 추가</button></div></div>`;
+}
+function openScManager(){
+  clearInterval(J.typing); stopListen(); J.viaWake = false; clearTimeout(J.autoClose);
+  $j("#jv-user").textContent = "단축어 설정";
+  $j("#jv-ai").textContent = "단축어 앱에 아래와 똑같은 이름으로 단축어를 만들어 두면, '에코야, 집 스피커 음악 틀어 줘'처럼 말해서 실행할 수 있어요. ▶로 바로 시험해 보세요.";
+  $j("#jv-acts").innerHTML = scManager(); setState("idle");
+}
+
 // ---------- 명령 처리 ----------
 function context(){
   const C = H(), S = C.S, st = S.ext.settings || {}, now = new Date();
@@ -398,6 +417,7 @@ function context(){
   return {
     now: `${C.today()} (${C.DOW[now.getDay()]}요일) ${C.pad(now.getHours())}:${C.pad(now.getMinutes())}`,
     routines: C.todayLog().routines.map(r => ({ id: r.id, name: r.name, done: !!r.done })),
+    shortcuts: shortcuts().map(x => `${x.name}: ${x.desc || ""}`),
     cats: cats.length ? cats : MONEY_DEFAULT_CATS, cards: (st.cards || []).map(c => c.name).filter(Boolean),
     ingredients: ings, cocktails,
   };
@@ -413,6 +433,7 @@ async function handle(text){
     return;
   }
   $j("#jv-ai").style.whiteSpace = "";
+  if (/^단축어\s*(설정|관리|연결|목록)/.test(text.trim())) { openScManager(); return; }
   stopListen(); J.lastText = text; $j("#jv-user").textContent = text; $j("#jv-acts").innerHTML = ""; J.undo = null;
   if (!C || !C.S.user) { setState("error"); typeOut($j("#jv-ai"), "먼저 로그인해 주세요."); return; }
   setState("thinking"); typeOut($j("#jv-ai"), "분석 중입니다…", 30);
@@ -590,6 +611,13 @@ async function run(intent, p, reply){
     case "bar_recommend":
       if (!S.ext.bar) return { say: "홈바 재고 정보가 없습니다. Home Bar에서 재고를 먼저 등록해 주세요.", acts: openBtn("bar", "홈바 열기") };
       return { say: reply || "지금 재고로 만들 수 있는 칵테일이 없습니다.", acts: openBtn("bar", "홈바 열기") };
+    case "shortcut": {
+      const list = shortcuts(), want = String(p.name || "").trim();
+      const sc = list.find(x => x.name === want) || list.find(x => want && (x.name.includes(want) || want.includes(x.name)));
+      if (!sc) return { say: list.length ? `맞는 단축어를 찾지 못했습니다. 지금 연결된 단축어는 ${list.map(x => x.name).join(", ")}입니다.` : "연결된 단축어가 없습니다. 단축어 설정에서 먼저 추가해 주세요.", acts: `<button class="btn sm ghost" data-jv="sc">⚡ 단축어 설정</button>` };
+      const input = String(p.input || "").trim();
+      return { say: reply || `${sc.name} 단축어를 실행하겠습니다.`, acts: scBtn(sc.name, input), after: () => setTimeout(() => runShortcut(sc.name, input), 150) };
+    }
     case "open_app": {
       const app = String(p.app || "");
       if (APP_URL[app]) return { say: `${APP_NAME[app]} 열겠습니다.`, after: () => setTimeout(() => { location.href = APP_URL[app]; }, 200) };
@@ -635,16 +663,24 @@ const openBtn = (app, label) => `<button class="btn sm" data-jvopen="${app}">${l
 // ---------- 이벤트 ----------
 document.addEventListener("click", async e => {
   if (e.target.closest("#jarvis")) clearTimeout(J.autoClose);
-  const b = e.target.closest("[data-jv],[data-jvhint],[data-jvopen],#jv-core,#jv-mute");
+  const b = e.target.closest("[data-jv],[data-jvhint],[data-jvopen],[data-jvsc],#jv-core,#jv-mute");
   if (!b) { if (J.open && e.target.id === "jarvis" && !J.mini) closeJarvis(); return; }
   if (b.id === "jv-core") { if (J.state === "listening") stopListen(), setState("idle"); else listen(); return; }
   if (b.id === "jv-mute") { J.muted = !J.muted; store.set("muted", J.muted); paintMute(); if (J.muted) { if (TTS) TTS.cancel(); stopAudio(); } return; }
   if (b.dataset.jvhint) { handle(b.dataset.jvhint); return; }
+  if (b.dataset.jvsc) { runShortcut(b.dataset.jvsc, b.dataset.jvin || ""); return; }
   if (b.dataset.jvopen) { const a = b.dataset.jvopen; if (APP_URL[a]) location.href = APP_URL[a]; else { closeJarvis(); H().setView({ calendar: "cal", notes: "notes" }[a] || "dash"); } return; }
   switch (b.dataset.jv) {
     case "close": closeJarvis(); break;
     case "dash": closeJarvis(); break;
     case "mic": listen(); break;
+    case "sc": openScManager(); break;
+    case "sc-del": { const l = shortcuts(); l.splice(+b.dataset.i, 1); store.set("shortcuts", l); $j("#jv-acts").innerHTML = scManager(); break; }
+    case "sc-add": {
+      const name = $j("#jv-sc-name").value.trim(), desc = $j("#jv-sc-desc").value.trim();
+      if (!name) { $j("#jv-sc-name").focus(); break; }
+      const l = shortcuts().filter(x => x.name !== name); l.push({ name, desc }); store.set("shortcuts", l); $j("#jv-acts").innerHTML = scManager(); H()?.toast(`'${name}' 단축어를 연결했어요`); break;
+    }
     case "hear": { b.remove(); if (IPAD) { unlockCtx(); if (J.pendingAudio) ctxPlay(J.pendingAudio); break; } const a = audioEl(); sess("playback"); if (J.pendingAudio) { a.src = J.pendingAudio; a.onplaying = () => setState("speaking"); a.onended = () => { if (J.state === "speaking") setState("idle"); }; a.play().catch(() => {}); } break; }
     case "bedsave": saveBedtime(); break;
     case "geo": store.set("geo", null); wxCache = null; { const g = await myCoords(); b.remove(); if (g === SEOUL) typeOut($j("#jv-ai"), "위치 권한이 없어 서울 기준으로 알려드립니다. 브라우저 설정에서 위치를 허용해 주세요."); else handle("오늘 날씨 알려줘"); } break;
@@ -669,6 +705,7 @@ document.addEventListener("keydown", e => {
   if (k || opt) { e.preventDefault(); if (J.open) { if (J.state === "listening") stopListen(), setState("idle"); else listen(); } else if (!(H() && H().isModalOpen())) openJarvis(); return; }
   if (!J.open) return;
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeJarvis(); return; }
+  if (e.key === "Enter" && (e.target.id === "jv-sc-name" || e.target.id === "jv-sc-desc") && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $j("[data-jv=sc-add]")?.click(); return; }
   if (e.key === "Enter" && e.target.id === "jv-text" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); const t = e.target.value.trim(); if (t) { e.target.value = ""; handle(t); } }
 }, true);
 

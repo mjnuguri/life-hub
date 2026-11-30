@@ -512,7 +512,7 @@ JSON 하나만 출력: {"headline":"","best_temp":null,"best_humidity":null,"bes
 
 // 음성 비서 에코(ECHO) 의도 파싱 (모드 이름은 jarvis): {text, context:{now, routines[], cats[], cards[], ingredients[], cocktails[], apps[]}} → {intent, params, reply}
 // 실행(DB 조회·기록)은 앱이 하고, 여기서는 자연어 → 의도·파라미터 JSON만 만들어요 (GLM-5.3-Flash)
-const JARVIS_INTENTS = ["money_today", "money_add", "routine_done", "condition_log", "schedule_query", "event_add", "fridge_recipe", "bar_recommend", "open_app", "weather", "news", "sports", "web_search", "fx", "stock", "note_add", "todo_query", "briefing", "bedtime", "chat"];
+const JARVIS_INTENTS = ["money_today", "money_add", "routine_done", "condition_log", "schedule_query", "event_add", "fridge_recipe", "bar_recommend", "open_app", "weather", "news", "sports", "web_search", "fx", "stock", "note_add", "todo_query", "briefing", "bedtime", "shortcut", "chat"];
 // deno-lint-ignore no-explicit-any
 async function jarvis(key: string, body: any) {
   const text = clip(body.text, 500).trim();
@@ -526,6 +526,7 @@ async function jarvis(key: string, body: any) {
 [냉장고 재료(이름, 유통기한까지 남은 일수)] ${clip(JSON.stringify(ctx.ingredients || []), 1500)}
 [지금 만들 수 있는 칵테일] ${clip(JSON.stringify(ctx.cocktails || []), 2000)}
 [현재 날씨(참고용, 없으면 모름)] ${clip(ctx.weather, 300)}
+[내 단축어 (이름: 쓰임새)] ${clip(JSON.stringify(ctx.shortcuts || []), 1200)}
 [최근 대화 (오래된 것부터, 없으면 첫 질문)] ${clip(JSON.stringify(ctx.history || []), 2500)}
 
 intent는 다음 중 하나:
@@ -547,6 +548,7 @@ intent는 다음 중 하나:
 - note_add: 메모·할 일 저장 ("~ 할 일에 추가", "~ 메모해 줘", "~ 잊지 않게 적어 둬", "장보기 목록에 ~"). params {"kind":"todo"(해야 할 일·사야 할 것)|"memo"(생각·정보·링크), "items":["저장할 내용, 여러 개면 나눠서. 명령어 부분(추가해 줘 등)은 빼고 내용만"]}
 - todo_query: 남은 할 일·메모 확인 ("할 일 뭐 남았어?", "메모한 거 읽어 줘"). params {"kind":"todo"|"memo"}
 - bedtime: 취침·잘 준비 ("잘 준비할게", "자러 갈게", "이제 잘게", "취침 모드", "굿나잇"). params {}
+- shortcut: [내 단축어]로 할 수 있는 일 (집 스피커·홈팟 음악 켜기/끄기, 조명, 집 기기 제어 등 단축어 쓰임새와 맞는 요청, "~ 단축어 실행해 줘"). params {"name":"[내 단축어] 이름 중 하나를 글자 그대로", "input":"단축어에 넘길 말이 필요하면(예: 틀어 줄 노래·전할 말), 아니면 \"\""} reply는 무엇을 실행하는지 한 문장. [내 단축어]에 맞는 게 없으면 shortcut을 고르지 마.
 - briefing: 아침 브리핑·하루 요약 ("좋은 아침", "오늘 하루 브리핑", "오늘 뭐 있어?" 처럼 하루 전체를 묻는 말). params {}
 - chat: 그 밖의 모든 질문·잡담·추천 (오늘 뭐 먹을지, 점심 메뉴, 데이트 장소, 영화, 상식, 간단한 계산·번역, 기분 상담 등). 일반 지식으로 친절하게 바로 답해. "확인할 수 없다", "모른다"로 피하지 말고 구체적으로 추천해 (메뉴 추천이면 2~3개 + 한 줄 이유). [현재 날씨]가 있으면 날씨에 맞춰 추천해 (비 오면 국물, 더우면 시원한 것). 실시간 정보가 필요하면 chat 대신 news·sports·web_search·fx·stock을 골라. chat의 reply에 "찾아보겠습니다", "검색해 보겠습니다"처럼 나중에 하겠다는 말은 절대 쓰지 마 (그럴 땐 web_search를 골라).
 상대 날짜("내일", "다음 주 금요일", "오후 3시")는 [지금] 기준으로 절대값으로 바꿔.
