@@ -27,6 +27,7 @@ const APPS = [
   { k: "career", name: "Career", url: "../career-study/", emoji: "💼", glow: "#5B82FF" },
   { k: "living", name: "Living", url: "../home-living/", emoji: "🏠", glow: "#2FD3A0" },
   { k: "hobby", name: "Hobby", url: "../play-hobby/", emoji: "🎮", glow: "#FF4F8B" },
+  { k: "market", name: "Market", url: "../market/", emoji: "📈", glow: "#FF5C7A" },
 ];
 const DEFAULT_ROUTINES = [{ id: "water", name: "물 2L", icon: "💧" }, { id: "vitamin", name: "영양제", icon: "💊" }, { id: "workout", name: "운동", icon: "🏃" }, { id: "sleepenv", name: "수면 환경 세팅", icon: "🌙" }];
 const COND = [[20, "😫"], [40, "😕"], [60, "😐"], [80, "🙂"], [100, "🤩"]];
@@ -304,7 +305,8 @@ window.addEventListener("keydown", e => { if (e.ctrlKey && e.altKey && e.code ==
 setInterval(() => { if (document.visibilityState === "visible" && document.getElementById("mkt")) loadMarket(false); }, 60e3);
 // ---------- 시장 위젯 (지연 시세 · 정보용) ----------
 const MK_BASE = [["^KS11", "코스피"], ["^KQ11", "코스닥"], ["^IXIC", "나스닥"], ["^GSPC", "S&P 500"], ["KRW=X", "원/달러"]];
-const mkWatch = () => { try { return JSON.parse(localStorage.getItem("hub:mkt:watch") || "[]"); } catch (e) { return []; } };
+// 관심 종목: Market 앱과 같은 목록(계정 user_metadata.market_watch), 없으면 이 기기 저장값
+const mkWatch = () => { const m = S.user && S.user.user_metadata && S.user.user_metadata.market_watch; if (Array.isArray(m)) return m.slice(0, 6); try { return JSON.parse(localStorage.getItem("hub:mkt:watch") || "[]"); } catch (e) { return []; } };
 const MK = { q: {}, at: 0, err: "", busy: false };
 async function loadMarket(force){
   if (MK.busy || (!force && Date.now() - MK.at < 5 * 60e3) || !S.user) return;
@@ -325,17 +327,17 @@ function spark(a, up){
 }
 function mkRow(sym, label){
   const x = MK.q[sym];
-  if (!x || x.error) return `<div class="mk-row"><span>${esc(label)}</span><span class="note">${x && x.error ? "코드를 찾지 못했어요" : "—"}</span></div>`;
+  if (!x || x.error) return `<a class="mk-row" href="../market/#/s/${encodeURIComponent(sym)}"><span>${esc(label)}</span><span class="note">${x && x.error ? "코드를 찾지 못했어요" : "—"}</span></a>`;
   const up = x.chg >= 0, fx = sym.endsWith("=X");
   const dec = sym.startsWith("^") || fx || x.price < 1000; // 지수·환율은 소수 둘째 자리까지
   const price = x.price.toLocaleString("ko-KR", { minimumFractionDigits: dec ? 2 : 0, maximumFractionDigits: dec ? 2 : 0 });
-  return `<div class="mk-row"><span class="mk-n">${esc(label)}</span>${spark(x.spark, up)}<span class="num mk-p">${price}${fx ? "원" : ""}</span><span class="num mk-c ${up ? "up" : "dn"}">${up ? "▲" : "▼"} ${Math.abs(x.chg * 100).toFixed(2)}%</span></div>`;
+  return `<a class="mk-row" href="../market/#/s/${encodeURIComponent(sym)}" title="Market 앱에서 차트 보기"><span class="mk-n">${esc(label)}</span>${spark(x.spark, up)}<span class="num mk-p">${price}${fx ? "원" : ""}</span><span class="num mk-c ${up ? "up" : "dn"}">${up ? "▲" : "▼"} ${Math.abs(x.chg * 100).toFixed(2)}%</span></a>`;
 }
 function marketWidget(){
   setTimeout(() => loadMarket(false), 0);
   const w = mkWatch();
   const t = MK.at ? new Date(MK.at) : null;
-  return `<div class="glass wd glow mkt" id="mkt" style="--g:#FF5A7A"><div class="wh"><b>📈 Market</b><span class="hud">${t ? `${pad(t.getHours())}:${pad(t.getMinutes())} 기준` : "DELAYED"}</span></div>
+  return `<div class="glass wd glow mkt" id="mkt" style="--g:#FF5A7A"><div class="wh"><a href="../market/" style="color:inherit;text-decoration:none"><b>📈 Market</b></a><span class="hud">${t ? `${pad(t.getHours())}:${pad(t.getMinutes())} 기준` : "DELAYED"}</span></div>
     ${MK.err && !MK.at ? `<span class="note">${esc(MK.err)}</span>` : ""}
     ${MK_BASE.map(([s, l]) => mkRow(s, l)).join("")}
     ${w.length ? `<div class="mk-sep"></div>${w.map(s => mkRow(s, (MK.q[s] && !MK.q[s].error ? MK.q[s].name : s).slice(0, 14))).join("")}` : ""}
@@ -620,7 +622,9 @@ document.addEventListener("click", async e => {
       const v = prompt("관심 종목 코드를 쉼표로 적어 주세요 (최대 6개)\n한국 주식은 6자리 숫자, 미국 주식은 영문 코드예요.\n예: 005930(삼성전자), 000660(SK하이닉스), AAPL(애플), TSLA(테슬라)", cur);
       if (v === null) break;
       const list = v.split(/[,\s]+/).map(x => x.trim().toUpperCase()).filter(x => /^[\^A-Z0-9.=\-]{1,16}$/.test(x)).slice(0, 6);
-      localStorage.setItem("hub:mkt:watch", JSON.stringify(list)); loadMarket(true); toast(list.length ? `관심 종목 ${list.length}개를 저장했어요` : "관심 종목을 비웠어요"); break;
+      localStorage.setItem("hub:mkt:watch", JSON.stringify(list));
+      if (sb && S.user) sb.auth.updateUser({ data: { market_watch: list } }).then(({ data }) => { if (data && data.user) { S.user = data.user; loadMarket(true); } }).catch(() => {});
+      loadMarket(true); toast(list.length ? `관심 종목 ${list.length}개를 저장했어요` : "관심 종목을 비웠어요"); break;
     }
     case "logout": try { await sb.auth.signOut(); } catch (err) {} S.user = null; render(); break;
     case "login": {

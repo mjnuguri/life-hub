@@ -653,30 +653,63 @@ ${JSON.stringify(need)}`;
 
 // ---------- 시세: Yahoo Finance 차트 (지연 시세, 키 없음) ----------
 const MK_CACHE = new Map<string, { at: number; v: unknown }>();
-async function quote(sym: string) {
-  const hit = MK_CACHE.get(sym);
-  if (hit && Date.now() - hit.at < 3 * 60e3) return hit.v;
-  let r: Response | null = null;
+const RANGES: Record<string, [string, string, number]> = { // range, interval, 캐시(분)
+  "1d": ["1d", "5m", 2], "5d": ["5d", "30m", 5], "1mo": ["1mo", "1d", 15], "6mo": ["6mo", "1d", 30], "1y": ["1y", "1d", 60], "5y": ["5y", "1wk", 240],
+};
+async function yahoo(path: string) {
   for (const host of ["query1", "query2"]) {
-    r = await fetch(`https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=15m`, { headers: { "User-Agent": "Mozilla/5.0" } }).catch(() => null);
-    if (r && r.ok) break;
+    const r = await fetch(`https://${host}.finance.yahoo.com${path}`, { headers: { "User-Agent": "Mozilla/5.0" } }).catch(() => null);
+    if (r && r.ok) return await r.json();
   }
-  if (!r || !r.ok) return null;
-  const d = (await r.json())?.chart?.result?.[0];
+  return null;
+}
+// deno-lint-ignore no-explicit-any
+async function quote(sym: string, range = "1d", full = false): Promise<any> {
+  const [rg, iv, ttl] = RANGES[range] || RANGES["1d"];
+  const ck = `${sym}|${rg}|${full ? 1 : 0}`;
+  const hit = MK_CACHE.get(ck);
+  if (hit && Date.now() - hit.at < ttl * 60e3) return hit.v;
+  const j = await yahoo(`/v8/finance/chart/${encodeURIComponent(sym)}?range=${rg}&interval=${iv}&includePrePost=false`);
+  const d = j?.chart?.result?.[0];
   if (!d || !d.meta || d.meta.regularMarketPrice == null) return null;
   const m = d.meta, prev = m.chartPreviousClose ?? m.previousClose;
-  const closes = ((d.indicators?.quote?.[0]?.close) || []).filter((x: number | null) => x != null).map((x: number) => +x.toFixed(4));
-  const v = { sym, name: m.shortName || m.longName || sym, price: m.regularMarketPrice, prev, chg: prev ? (m.regularMarketPrice - prev) / prev : 0, cur: m.currency || "", time: m.regularMarketTime || 0, spark: closes.slice(-40) };
-  MK_CACHE.set(sym, { at: Date.now(), v });
+  const q = d.indicators?.quote?.[0] || {};
+  const closes = (q.close || []).filter((x: number | null) => x != null).map((x: number) => +x.toFixed(4));
+  // deno-lint-ignore no-explicit-any
+  const v: any = {
+    sym: m.symbol || sym, name: m.longName || m.shortName || sym, short: m.shortName || "", price: m.regularMarketPrice, prev,
+    chg: prev ? (m.regularMarketPrice - prev) / prev : 0, cur: m.currency || "", time: m.regularMarketTime || 0, ex: m.fullExchangeName || m.exchangeName || "",
+    type: m.instrumentType || "", tz: m.exchangeTimezoneName || "", spark: closes.slice(-60),
+    dayHi: m.regularMarketDayHigh ?? null, dayLo: m.regularMarketDayLow ?? null, hi52: m.fiftyTwoWeekHigh ?? null, lo52: m.fiftyTwoWeekLow ?? null, vol: m.regularMarketVolume ?? null,
+  };
+  if (full) {
+    const t = d.timestamp || [];
+    v.candles = t.map((ts: number, i: number) => [ts, q.open?.[i], q.high?.[i], q.low?.[i], q.close?.[i], q.volume?.[i]]).filter((c: (number | null)[]) => c[4] != null)
+      .map((c: number[]) => [c[0], ...c.slice(1, 5).map((x) => x == null ? null : +(+x).toFixed(4)), c[5] ?? 0]);
+    v.range = rg;
+  }
+  MK_CACHE.set(ck, { at: Date.now(), v });
   return v;
 }
-async function market(body: { symbols?: string[] }) {
-  const list = (Array.isArray(body.symbols) ? body.symbols : []).map((x) => String(x).trim().toUpperCase()).filter((x) => /^[\^A-Z0-9.=\-]{1,16}$/.test(x)).slice(0, 12);
+async function resolve(s: string, range: string, full: boolean) {
+  if (/^\d{6}$/.test(s)) return (await quote(s + ".KS", range, full)) || (await quote(s + ".KQ", range, full));
+  return await quote(s, range, full);
+}
+async function market(body: { symbols?: string[]; range?: string; full?: boolean; q?: string; op?: string }) {
+  if (body.op === "search") { // 종목 검색 (영문·코드)
+    const q = String(body.q || "").trim().slice(0, 40);
+    if (!q) return json({ results: [] });
+    const j = await yahoo(`/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=10&newsCount=0&lang=en-US`);
+    // deno-lint-ignore no-explicit-any
+    const results = (j?.quotes || []).filter((x: any) => x.symbol && ["EQUITY", "ETF", "INDEX", "CRYPTOCURRENCY", "CURRENCY", "FUTURE", "MUTUALFUND"].includes(x.quoteType))
+      // deno-lint-ignore no-explicit-any
+      .map((x: any) => ({ sym: x.symbol, name: x.longname || x.shortname || x.symbol, ex: x.exchDisp || x.exchange || "", type: x.quoteType }));
+    return json({ results });
+  }
+  const range = String(body.range || "1d"), full = !!body.full;
+  const list = (Array.isArray(body.symbols) ? body.symbols : []).map((x) => String(x).trim().toUpperCase()).filter((x) => /^[\^A-Z0-9.=\-]{1,20}$/.test(x)).slice(0, full ? 1 : 40);
   const out = await Promise.all(list.map(async (s) => {
-    try {
-      if (/^\d{6}$/.test(s)) return (await quote(s + ".KS")) || (await quote(s + ".KQ")) || { sym: s, error: true };
-      return (await quote(s)) || { sym: s, error: true };
-    } catch { return { sym: s, error: true }; }
+    try { const v = await resolve(s, range, full); return v ? { ...v, req: s } : { sym: s, req: s, error: true }; } catch { return { sym: s, req: s, error: true }; }
   }));
   return json({ quotes: out });
 }

@@ -468,3 +468,5 @@ body.guest .guest-btn{color:var(--amber);border-color:rgba(255,194,77,.45)}
 .mk-sep{height:1px;background:var(--edge);margin:4px 0}
 .mkt .mk-foot{margin-top:auto;padding-top:6px}
 .mk-edit{background:none;border:0;color:var(--cyan);font:inherit;font-size:11px;cursor:pointer;padding:0}
+a.mk-row{color:inherit;text-decoration:none;border-radius:8px}
+a.mk-row:hover{background:rgba(255,255,255,.04)}
