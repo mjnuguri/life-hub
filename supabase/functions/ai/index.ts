@@ -597,7 +597,10 @@ async function live(key: string, body: any) {
     body.query = `${clip(body.name || body.symbol, 30)} 주가`;
   }
   if (kind === "sports" && body.team_en && body.league) {
-    try { return json({ ...(await sportsSchedule(clip(body.team_en, 60), clip(body.league, 20), body.want === "last" ? "last" : "next", clip(body.name, 30))), provider: "ESPN" }); }
+    try {
+      const r = await sportsSchedule(clip(body.team_en, 60), clip(body.league, 20), body.want === "last" ? "last" : "next", clip(body.name, 30));
+      return json({ say: await koTeams(key, r.say, r.teams || []), sources: r.sources, provider: "ESPN" });
+    }
     catch (_) { /* 못 찾으면 뉴스 검색으로 */ }
   }
   const query = clip(body.query, 80).trim();
@@ -618,4 +621,20 @@ ${list}`;
   const used = (Array.isArray(result?.used) ? result.used : [1, 2, 3]).map(Number).filter((n: number) => n >= 1 && n <= items.length).slice(0, 3);
   const say = clip(result?.say, 700) || items.slice(0, 3).map((x) => x.title).join(". ");
   return json({ say, provider, sources: (used.length ? used : [1, 2, 3]).map((n: number) => items[n - 1]).filter(Boolean).map((x: Item) => ({ title: x.title, link: x.link, source: x.source })) });
+}
+
+// 팀 이름을 한국에서 부르는 표기로 (예: Newcastle United → 뉴캐슬 유나이티드). 함수가 살아 있는 동안 캐시
+const KO_TEAM = new Map<string, string>(Object.entries({"Arsenal": "아스널", "Aston Villa": "애스턴 빌라", "AFC Bournemouth": "본머스", "Brentford": "브렌트퍼드", "Brighton & Hove Albion": "브라이턴", "Burnley": "번리", "Chelsea": "첼시", "Crystal Palace": "크리스털 팰리스", "Everton": "에버턴", "Fulham": "풀럼", "Ipswich Town": "입스위치 타운", "Leeds United": "리즈 유나이티드", "Leicester City": "레스터 시티", "Liverpool": "리버풀", "Manchester City": "맨체스터 시티", "Manchester United": "맨체스터 유나이티드", "Newcastle United": "뉴캐슬 유나이티드", "Nottingham Forest": "노팅엄 포레스트", "Southampton": "사우샘프턴", "Sunderland": "선덜랜드", "Tottenham Hotspur": "토트넘 홋스퍼", "West Ham United": "웨스트햄 유나이티드", "Wolverhampton Wanderers": "울버햄튼", "Coventry City": "코번트리 시티", "Hull City": "헐 시티", "Real Madrid": "레알 마드리드", "Barcelona": "바르셀로나", "Atlético Madrid": "아틀레티코 마드리드", "Bayern Munich": "바이에른 뮌헨", "Borussia Dortmund": "보루시아 도르트문트", "Paris Saint-Germain": "파리 생제르맹", "Juventus": "유벤투스", "Inter Milan": "인테르", "AC Milan": "AC 밀란", "Napoli": "나폴리", "Los Angeles Lakers": "LA 레이커스", "Golden State Warriors": "골든스테이트 워리어스", "Boston Celtics": "보스턴 셀틱스", "LA Clippers": "LA 클리퍼스", "Los Angeles Dodgers": "LA 다저스", "New York Yankees": "뉴욕 양키스", "San Diego Padres": "샌디에이고 파드리스", "San Francisco Giants": "샌프란시스코 자이언츠"}));
+async function koTeams(key: string, say: string, names: string[]): Promise<string> {
+  const need = names.filter((n) => n && !KO_TEAM.has(n) && /[A-Za-z]/.test(n)).slice(0, 12);
+  if (need.length) {
+    const prompt = `다음 스포츠 팀 이름을 한국 언론·중계에서 흔히 쓰는 한글 표기로 바꿔 (예: Manchester United → 맨체스터 유나이티드, Tottenham Hotspur → 토트넘 홋스퍼, Los Angeles Lakers → LA 레이커스, Bayern Munich → 바이에른 뮌헨).
+JSON 하나만 출력: {"영문 이름":"한글 이름", ...}
+${JSON.stringify(need)}`;
+    const { result } = await Promise.race([askJson(key, FLASH(), prompt, 1500), new Promise<{ result: null }>((r) => setTimeout(() => r({ result: null }), 6000))]);
+    if (result && typeof result === "object") for (const n of need) { const v = result[n]; if (typeof v === "string" && /[가-힣]/.test(v)) KO_TEAM.set(n, v.slice(0, 30)); }
+  }
+  let out = say;
+  for (const n of names.slice().sort((a, b) => b.length - a.length)) { const k = KO_TEAM.get(n); if (k) out = out.split(n).join(k); }
+  return out;
 }

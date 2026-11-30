@@ -101,15 +101,18 @@ export async function sportsSchedule(team: string, league: string, want: "next" 
   // deno-lint-ignore no-explicit-any
   const score = (c: any) => typeof c.score === "object" ? c.score?.displayValue : c.score;
   const name = label || t.displayName;
+  const named = new Set<string>(label ? [] : [t.displayName]);
   if (want === "next") {
     const up = evs.filter((e) => Date.parse(e.date) > now - 3 * 3600e3).slice(0, 3);
+    up.forEach((e) => { const n = opp(e).ot.team?.displayName; if (n) named.add(n); });
     if (!up.length) return { say: `${name}의 예정된 경기를 찾지 못했습니다.`, sources: [] };
     const parts = up.map((e, i) => { const { ot, home } = opp(e); return `${kTime(e.date)} ${ot.team?.displayName || "상대 미정"} 상대 ${home ? "홈" : "원정"} 경기`; });
-    return { say: `${name}의 다음 경기는 ${parts[0]}입니다.${parts.length > 1 ? ` 이어서 ${parts.slice(1).join(", ")}가 있습니다.` : ""} 시간은 한국 시간 기준입니다.`, sources: [{ title: `${name} 일정 (ESPN)`, link: `https://www.espn.com/${SPORT_PATH[league] ? league : "soccer"}/team/fixtures/_/id/${t.id}` }] };
+    return { say: `${name}의 다음 경기는 ${parts[0]}입니다.${parts.length > 1 ? ` 이어서 ${parts.slice(1).join(", ")}가 있습니다.` : ""} 시간은 한국 시간 기준입니다.`, teams: [...named], sources: [{ title: `${name} 일정 (ESPN)`, link: `https://www.espn.com/${SPORT_PATH[league] ? league : "soccer"}/team/fixtures/_/id/${t.id}` }] };
   }
   const done = evs.filter((e) => Date.parse(e.date) < now && e.competitions?.[0]?.status?.type?.completed !== false).slice(-3).reverse();
+  done.forEach((e) => { const n = opp(e).ot.team?.displayName; if (n) named.add(n); });
   if (!done.length) return { say: `${name}의 최근 경기 결과를 찾지 못했습니다.`, sources: [] };
   const parts = done.map((e, i) => { const { me, ot, home } = opp(e); const a = Number(score(me)), b = Number(score(ot)); const res = isNaN(a) || isNaN(b) ? "" : a > b ? "승리" : a < b ? "패배" : "무승부";
     return `${kTime(e.date).replace(/ (새벽|오전|오후|밤) .*/, "")} ${ot.team?.displayName || ""} 상대 ${home ? "홈" : "원정"} 경기 ${isNaN(a) ? "" : `${a}대 ${b} `}${res}`.trim(); });
-  return { say: `${name}의 최근 경기는 ${parts[0]}입니다.${parts.length > 1 ? ` 그 전에는 ${parts.slice(1).join(", ")}였습니다.` : ""}`, sources: [{ title: `${name} 결과 (ESPN)`, link: `https://www.espn.com/${SPORT_PATH[league] ? league : "soccer"}/team/results/_/id/${t.id}` }] };
+  return { say: `${name}의 최근 경기는 ${parts[0]}입니다.${parts.length > 1 ? ` 그 전에는 ${parts.slice(1).join(", ")}였습니다.` : ""}`, teams: [...named], sources: [{ title: `${name} 결과 (ESPN)`, link: `https://www.espn.com/${SPORT_PATH[league] ? league : "soccer"}/team/results/_/id/${t.id}` }] };
 }
