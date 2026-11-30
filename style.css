@@ -322,5 +322,5 @@ body.jv-mini .jv{background:radial-gradient(circle at 50% 40%,rgba(0,240,255,.1)
 @media (prefers-reduced-motion:reduce){.jv,.jv-core .ring,.jv-core .reactor,.jv-core .reactor i{animation:none!important}}
 .jv-top .row{flex-wrap:nowrap}
 .jv-vsel{display:flex;align-items:center;gap:6px}
-.jv-vsel select{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);border-radius:99px;padding:5px 10px;font-size:12.5px;color:var(--ink);max-width:150px}
+.jv-vsel select{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);border-radius:99px;padding:5px 10px;font-size:12.5px;color:var(--ink);max-width:190px}
 .jv-vsel select:focus{outline:none;border-color:rgba(0,240,255,.6)}

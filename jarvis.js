@@ -56,7 +56,7 @@ function openJarvis(opts = {}){
   $j("#jv-dash").hidden = !J.mini;
   $j("#jv-user").textContent = ""; $j("#jv-acts").innerHTML = "";
   if (!$j("#jv-ai").textContent) typeOut($j("#jv-ai"), greeting());
-  setState("idle"); startLoop();
+  setState("idle"); startLoop(); refreshVoices();
   if (opts.listen !== false) listen(); else $j("#jv-text").focus();
 }
 function closeJarvis(){
@@ -127,27 +127,45 @@ const MALE_ORDER = [/^reed\b/i, /^eddy\b/i, /^rocko\b/i, /minsu|injoon|jinho|hyu
 const FEMALE = /yuna|유나|sora|소라|flo\b|sandy|shelley|grandma|google|female|여성/i;
 let voice = null, koVoices = [];
 const isMale = v => !!v && !FEMALE.test(v.name);
+// 브라우저(특히 Safari)는 목소리 목록을 늦게·나눠서 주고 voiceschanged도 안 보내는 경우가 있어 여러 번 다시 읽어요.
+// 남성 한국어 목소리가 끝내 없으면, 기본 목소리를 낮은 톤으로 읽는 '자비스 톤'을 기본으로 써요.
+let deep = false;
 function pickVoice(){
   if (!TTS) return;
-  koVoices = TTS.getVoices().filter(v => /^ko/i.test(v.lang));
+  koVoices = TTS.getVoices().filter(v => /^ko/i.test(v.lang) || /korean|한국/i.test(v.name));
   const saved = store.get("voice", "");
-  voice = koVoices.find(v => v.name === saved) || null;
+  voice = null; deep = false;
+  if (saved.startsWith("deep:")) { voice = koVoices.find(v => v.name === saved.slice(5)) || null; deep = !!voice; }
+  if (!voice && saved) voice = koVoices.find(v => v.name === saved) || null;
   if (!voice) for (const re of MALE_ORDER) { voice = koVoices.find(v => re.test(v.name)); if (voice) break; }
-  if (!voice) voice = koVoices[0] || null;
+  if (!voice) { voice = koVoices[0] || null; deep = !!voice; } // 남성 목소리가 없으면 낮은 톤
   paintVoices();
 }
+const shortName = v => v.name.replace(/\s*\(.*\)$/, "");
 function paintVoices(){
   const sel = $j("#jv-voice"); if (!sel) return;
-  sel.innerHTML = koVoices.length ? koVoices.map(v => `<option value="${esc(v.name)}" ${voice && v.name === voice.name ? "selected" : ""}>${esc(v.name.replace(/\s*\(.*\)$/, ""))}${isMale(v) ? " · 남" : ""}</option>`).join("") : `<option>한국어 목소리 없음</option>`;
+  const males = koVoices.filter(isMale), females = koVoices.filter(v => !isMale(v));
+  const opt = (val, label, on) => `<option value="${esc(val)}" ${on ? "selected" : ""}>${esc(label)}</option>`;
+  sel.innerHTML = !koVoices.length ? `<option>한국어 목소리 없음</option>`
+    : (males.length ? `<optgroup label="남성">${males.map(v => opt(v.name, shortName(v), voice === v && !deep)).join("")}</optgroup>` : `<optgroup label="남성 목소리 없음 (이 브라우저)"></optgroup>`)
+    + `<optgroup label="낮은 톤 (자비스 톤)">${females.map(v => opt("deep:" + v.name, shortName(v) + " · 낮은 톤", voice === v && deep)).join("")}</optgroup>`
+    + `<optgroup label="기본 톤">${females.map(v => opt(v.name, shortName(v), voice === v && !deep)).join("")}</optgroup>`;
   sel.disabled = !koVoices.length;
+  sel.title = `이 브라우저의 한국어 목소리 ${koVoices.length}개 · 남성 ${males.length}개`;
 }
-if (TTS) { pickVoice(); TTS.addEventListener?.("voiceschanged", pickVoice); }
+let voicePoll = 0;
+function refreshVoices(){
+  if (!TTS) return; clearInterval(voicePoll); let n = 0, last = -1;
+  const tick = () => { const c = TTS.getVoices().length; if (c !== last) { last = c; pickVoice(); } if (++n > 16) clearInterval(voicePoll); };
+  tick(); voicePoll = setInterval(tick, 400);
+}
+if (TTS) { pickVoice(); if ("onvoiceschanged" in TTS) TTS.onvoiceschanged = pickVoice; else TTS.addEventListener?.("voiceschanged", pickVoice); }
 function speak(text){
   return new Promise(res => {
     if (J.muted || !TTS || !text) { setState("idle"); res(); return; }
     TTS.cancel();
     const u = new SpeechSynthesisUtterance(text.replace(/[•·]/g, ", "));
-    u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = 1.0; u.pitch = isMale(voice) ? .92 : .78; u.volume = 1;
+    u.lang = "ko-KR"; if (voice) u.voice = voice; u.rate = deep ? .95 : 1.0; u.pitch = deep ? .5 : isMale(voice) ? .92 : .78; u.volume = 1;
     u.onstart = () => setState("speaking");
     u.onboundary = () => { J.pulse = .5; };
     u.onend = u.onerror = () => { if (J.state === "speaking") setState("idle"); res(); };
@@ -290,9 +308,11 @@ document.addEventListener("click", async e => {
     case "undo": if (J.undo) { const u = J.undo; J.undo = null; await u(); b.remove(); typeOut($j("#jv-ai"), "방금 실행한 작업을 취소했습니다."); speak("취소했습니다."); } break;
   }
 });
+document.addEventListener("pointerdown", e => { if (e.target.id === "jv-voice") pickVoice(); });
 document.addEventListener("change", e => {
   if (e.target.id !== "jv-voice") return;
-  voice = koVoices.find(v => v.name === e.target.value) || voice; store.set("voice", voice ? voice.name : "");
+  const val = e.target.value; deep = val.startsWith("deep:");
+  voice = koVoices.find(v => v.name === (deep ? val.slice(5) : val)) || voice; store.set("voice", val);
   if (J.muted) { J.muted = false; store.set("muted", false); paintMute(); }
   speak("안녕하세요. 이 목소리로 안내하겠습니다.");
 });
